@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+#
+# GitLab CI/CD Component — QA-11X Verification-Only Quality Gate.
+# Scope: Read-only verification, AST blast-radius selection, SARIF -> GitLab SAST v15 & Code Quality.
+# Zero deploy, zero push, zero publish steps.
+
+spec:
+  inputs:
+    stage:
+      default: test
+      description: "GitLab CI pipeline stage in which the verification gate runs."
+    tier:
+      default: auto
+      options:
+        - auto
+        - starter
+        - standard
+        - enterprise
+      description: "QA-11X adoption tier (auto reads .qa-11x.json, fallback: standard)."
+    lang:
+      default: auto
+      options:
+        - auto
+        - en
+        - es
+      description: "Report language policy (auto | en | es)."
+    base_ref:
+      default: main
+      description: "Fallback base branch reference for PR/MR diff calculation."
+    working_directory:
+      default: "."
+      description: "Relative working directory inside the repository."
+    python_image:
+      default: "sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653"
+      description: "Digest-pinned ephemeral non-root Python container image."
+    node_image:
+      default: "sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9"
+      description: "Digest-pinned ephemeral non-root Node (pnpm-only) container image."
+    graphify_image:
+      default: "sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
+      description: "Digest-pinned ephemeral non-root Graphify AST container image."
+    runner_path:
+      default: "./core/qa-11x-ci-runner.sh"
+      description: "Path to the shared QA-11X verification runner script."
+---
+qa-11x-gate:
+  stage: $[[ inputs.stage ]]
+  timeout: 30m
+  variables:
+    GIT_DEPTH: "0"
+    QA_MAX_CONCURRENT_CONTAINERS: "1"
+    COMPOSE_PARALLEL_LIMIT: "1"
+    QA_TIER: "$[[ inputs.tier ]]"
+    QA_LANG: "$[[ inputs.lang ]]"
+    QA_BASE_REF: "$[[ inputs.base_ref ]]"
+    QA_WORKING_DIRECTORY: "$[[ inputs.working_directory ]]"
+    QA_PYTHON_IMAGE: "$[[ inputs.python_image ]]"
+    QA_NODE_IMAGE: "$[[ inputs.node_image ]]"
+    QA_GRAPHIFY_IMAGE: "$[[ inputs.graphify_image ]]"
+    QA_RUNNER_PATH: "$[[ inputs.runner_path ]]"
+    QA_EXPORT_FORMAT: "gitlab"
+  script:
+    - |
+      set -euo pipefail
+      bash "${QA_RUNNER_PATH}"
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - .agents/artifacts/PR_VERDICT.md
+      - .agents/artifacts/ci_gate_result.json
+      - .agents/artifacts/qa-11x-audit.sarif
+      - .agents/artifacts/gl-sast-report.json
+      - .agents/artifacts/gl-code-quality-report.json
+    reports:
+      sast: .agents/artifacts/gl-sast-report.json
+      codequality: .agents/artifacts/gl-code-quality-report.json
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'

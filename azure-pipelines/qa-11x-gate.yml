@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+#
+# Azure DevOps Pipelines Template — QA-11X Verification-Only Quality Gate.
+# Scope: Read-only verification, AST blast-radius selection, SARIF & PR_VERDICT.md artifacts.
+# Zero deploy, zero push, zero publish steps.
+
+parameters:
+  - name: tier
+    type: string
+    default: auto
+    values:
+      - auto
+      - starter
+      - standard
+      - enterprise
+  - name: lang
+    type: string
+    default: auto
+    values:
+      - auto
+      - en
+      - es
+  - name: baseRef
+    type: string
+    default: main
+  - name: workingDirectory
+    type: string
+    default: "."
+  - name: pythonImage
+    type: string
+    default: "sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653"
+  - name: nodeImage
+    type: string
+    default: "sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9"
+  - name: graphifyImage
+    type: string
+    default: "sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
+  - name: runnerPath
+    type: string
+    default: "core/qa-11x-ci-runner.sh"
+  - name: timeoutInMinutes
+    type: number
+    default: 30
+
+stages:
+  - stage: QA11XVerification
+    displayName: "QA-11X Verification Gate"
+    jobs:
+      - job: QA11XGate
+        displayName: "Run QA-11X Proportional Quality Gate"
+        timeoutInMinutes: ${{ parameters.timeoutInMinutes }}
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+            fetchDepth: 0
+            persistCredentials: false
+
+          - bash: |
+              set -euo pipefail
+              bash "${QA_RUNNER_PATH}"
+            displayName: "Execute QA-11X verification runner (Rule Zero)"
+            env:
+              QA_TIER: ${{ parameters.tier }}
+              QA_LANG: ${{ parameters.lang }}
+              QA_BASE_REF: ${{ parameters.baseRef }}
+              QA_WORKING_DIRECTORY: ${{ parameters.workingDirectory }}
+              QA_PYTHON_IMAGE: ${{ parameters.pythonImage }}
+              QA_NODE_IMAGE: ${{ parameters.nodeImage }}
+              QA_GRAPHIFY_IMAGE: ${{ parameters.graphifyImage }}
+              QA_RUNNER_PATH: ${{ parameters.runnerPath }}
+              QA_EXPORT_FORMAT: summary
+              QA_MAX_CONCURRENT_CONTAINERS: "1"
+              COMPOSE_PARALLEL_LIMIT: "1"
+
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish PR_VERDICT.md and SARIF artifacts"
+            condition: always()
+            inputs:
+              targetPath: ".agents/artifacts"
+              artifact: "qa-11x-verification-artifacts"
+              publishLocation: "pipeline"

@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+# Ephemeral non-root Rule Zero QA services (offline, serialized 1 container at a time).
+
+services:
+  qa-python:
+    image: sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653
+    hostname: qa_ci_adapters_python
+    pull_policy: if_not_present
+    network_mode: none
+    mem_limit: 1g
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 256
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOME: /tmp
+      TZ: "${TZ:-UTC}"
+      LC_ALL: C.UTF-8
+      QA_OFFLINE: "1"
+      COVERAGE_FILE: /tmp/.coverage
+      RUFF_CACHE_DIR: /tmp/ruff-cache
+      MYPY_CACHE_DIR: /tmp/mypy-cache
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPATH: /app/core
+    volumes:
+      - .:/app
+    working_dir: /app
+    command: ["python3", "--version"]
+
+  qa-bash:
+    image: sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d
+    hostname: qa_ci_adapters_bash
+    pull_policy: if_not_present
+    network_mode: none
+    mem_limit: 1g
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 256
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,exec,nosuid,nodev,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOME: /tmp
+      TZ: "${TZ:-UTC}"
+      LC_ALL: C
+      _USER: qa
+      QA_OFFLINE: "1"
+    volumes:
+      - .:/app
+    working_dir: /app
+    command: ["bash", "--version"]
+
+  qa-actionlint:
+    image: rhysd/actionlint:1.7.7@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9
+    hostname: qa_ci_adapters_actionlint
+    pull_policy: if_not_present
+    network_mode: none
+    mem_limit: 512m
+    restart: "no"
+    cpus: "${QA_CPU_LIMIT:-2.0}"
+    pids_limit: 128
+    user: "${QA_UID:-1000}:${QA_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    profiles:
+      - ci
+    volumes:
+      - .:/repo:ro
+    working_dir: /repo

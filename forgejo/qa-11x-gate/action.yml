@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+#
+# Forgejo / Gitea Composite Action — QA-11X Verification-Only Quality Gate.
+# Scope: 1:1 inputs/outputs parity with qa-11x-pr-check for self-hosted Forgejo/Gitea runners.
+# Zero deploy, zero push, zero publish steps.
+
+name: "QA-11X Verification Gate (Forgejo / Gitea)"
+description: "Verification-only proportional AST quality gate using ephemeral non-root Docker containers (Rule Zero)."
+
+inputs:
+  tier:
+    description: "QA-11X adoption tier (auto | starter | standard | enterprise)."
+    required: false
+    default: "auto"
+  lang:
+    description: "Output language policy for QA-11X reports (auto | en | es)."
+    required: false
+    default: "auto"
+  base-ref:
+    description: "Base git branch reference used to compute PR changed files."
+    required: false
+    default: "main"
+  working-directory:
+    description: "Relative working directory inside the repository."
+    required: false
+    default: "."
+  python-image:
+    description: "Digest-pinned ephemeral non-root Python container image."
+    required: false
+    default: "sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653"
+  node-image:
+    description: "Digest-pinned ephemeral non-root Node (pnpm-only) container image."
+    required: false
+    default: "sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9"
+  graphify-image:
+    description: "Digest-pinned ephemeral non-root Graphify AST container image."
+    required: false
+    default: "sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
+  export-format:
+    description: "Native SARIF export format (auto | none | gitlab | bitbucket | summary)."
+    required: false
+    default: "summary"
+  timeout-minutes:
+    description: "Bounded execution timeout in minutes."
+    required: false
+    default: "30"
+
+outputs:
+  provider:
+    description: "Detected CI provider identifier."
+    value: ${{ steps.qa-11x-runner.outputs.provider }}
+  tier:
+    description: "Validated QA-11X adoption tier (starter | standard | enterprise)."
+    value: ${{ steps.qa-11x-runner.outputs.tier }}
+  lang:
+    description: "Resolved language policy (auto | en | es)."
+    value: ${{ steps.qa-11x-runner.outputs.lang }}
+  blast-plan-tier:
+    description: "Computed blast radius classification (docs-only | pr-targeted | nightly-full | full-regression)."
+    value: ${{ steps.qa-11x-runner.outputs.blast-plan-tier }}
+  estimated-savings-pct:
+    description: "Estimated CI compute savings percentage."
+    value: ${{ steps.qa-11x-runner.outputs.estimated-savings-pct }}
+  graph:
+    description: "AST graph availability/generation status (PASS | SKIPPED)."
+    value: ${{ steps.qa-11x-runner.outputs.graph }}
+  verdict:
+    description: "Final proportional gate verdict (PASS | FAIL | SKIPPED)."
+    value: ${{ steps.qa-11x-runner.outputs.verdict }}
+  sarif-path:
+    description: "Path to generated QA-11X SARIF security report (if created)."
+    value: ${{ steps.qa-11x-runner.outputs.sarif-path }}
+  verdict-sha:
+    description: "Short SHA-256 attestation digest from pr_verdict_attestation.json (if created)."
+    value: ${{ steps.qa-11x-runner.outputs.verdict-sha }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run shared QA-11X verification runner (Rule Zero)
+      id: qa-11x-runner
+      shell: bash
+      env:
+        QA_TIER: ${{ inputs.tier }}
+        QA_LANG: ${{ inputs.lang }}
+        QA_BASE_REF: ${{ inputs.base-ref }}
+        QA_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        QA_PYTHON_IMAGE: ${{ inputs.python-image }}
+        QA_NODE_IMAGE: ${{ inputs.node-image }}
+        QA_GRAPHIFY_IMAGE: ${{ inputs.graphify-image }}
+        QA_EXPORT_FORMAT: ${{ inputs.export-format }}
+        QA_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        QA_MAX_CONCURRENT_CONTAINERS: "1"
+        COMPOSE_PARALLEL_LIMIT: "1"
+        ACTION_DIR: ${{ github.action_path }}
+        EVENT_NAME: ${{ github.event_name }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        set -euo pipefail
+        if [[ ! "${QA_TIMEOUT_MINUTES}" =~ ^[1-9][0-9]*$ ]] || [ "${QA_TIMEOUT_MINUTES}" -gt 120 ]; then
+          printf "ERROR: Invalid timeout-minutes '%s' (allowed 1..120).\n" "${QA_TIMEOUT_MINUTES}" >&2
+          exit 1
+        fi
+        TIMEOUT_SEC=$((QA_TIMEOUT_MINUTES * 60))
+        RUNNER_SCRIPT="${ACTION_DIR}/../../core/qa-11x-ci-runner.sh"
+        if command -v timeout >/dev/null 2>&1; then
+          timeout "${TIMEOUT_SEC}" bash "${RUNNER_SCRIPT}"
+        else
+          bash "${RUNNER_SCRIPT}"
+        fi

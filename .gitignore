@@ -1,0 +1,95 @@
+# ==============================================================================
+# qa-11x-ci-adapters — .gitignore (QA-11X Standard)
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+# ==============================================================================
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Python Caches & Artifacts
+venv/
+.venv/
+**/venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+build/
+dist/
+*.egg-info/
+.coverage
+.coverage.*
+coverage.xml
+junit.xml
+htmlcov/
+**/htmlcov/
+.pytest_cache/
+**/.pytest_cache/
+.mypy_cache/
+**/.mypy_cache/
+.ruff_cache/
+**/.ruff_cache/
+.uv/
+**/.uv/
+mutants/
+.mutmut-cache
+
+# Bash / BATS / kcov / Reports
+reports/
+**/reports/
+coverage/
+**/coverage/
+coverage_report/
+**/coverage_report/
+.bats-battery/
+kcov-merged/
+*.log
+**/*.log
+/trivy-results*.json
+/trivy-results*.sarif
+/trivy-results*.txt
+/sbom*.cdx.json
+/sbom*.cdx.json.sha256
+
+# QA-11X Governance & Ephemeral Agent State
+graphify-out/
+**/graphify-out/
+.agents/ACTIVE_TASK.md
+.agents/.qa-evidence.json
+**/.agents/.qa-evidence.json
+.agents/.qa-11x-version
+.qa-11x-version
+.agents/.cache/
+**/.agents/.cache/
+.agents/backups/
+**/.agents/backups/
+.agents/proposals/
+**/.agents/proposals/
+.agents/artifacts/
+**/.agents/artifacts/
+.agents/tmp/
+**/.agents/tmp/
+.agents/mcp_config.json
+.agents/**/*.bak
+*.11x-backup
+*.11x-incoming
+ACTIVE_TASK.md
+.task_scratchpad.md
+
+# Local Overrides, Editors & OS
+lefthook-local.yml
+.vscode/
+.idea/
+.antigravity/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+#
+# Verification-Only CI Workflow for qa-11x-ci-adapters (Rule Zero Docker, read-only permissions).
+
+name: QA-11X Verification CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-11x-ci-adapters-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Rule Zero Verification Suite (Python + Bash + Adapters)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      QA_MAX_CONCURRENT_CONTAINERS: "1"
+      COMPOSE_PARALLEL_LIMIT: "1"
+    steps:
+      - name: Checkout repository (read-only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Lint Python, Bash, CI adapters, and GitHub Workflows (actionlint)
+        shell: bash
+        run: |
+          set -euo pipefail
+          make qa-lint
+
+      - name: Run Python unit tests (>=95% line & branch coverage)
+        shell: bash
+        run: |
+          set -euo pipefail
+          make qa-unit
+
+      - name: Run multi-provider BATS + rootless kcov (>=95% coverage)
+        shell: bash
+        run: |
+          set -euo pipefail
+          make qa-bats

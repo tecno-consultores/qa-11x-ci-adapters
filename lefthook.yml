@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+# Local serialized Git hooks (Rule Zero non-root Docker, QA_MAX_CONCURRENT_CONTAINERS=1).
+
+pre-commit:
+  parallel: false
+  commands:
+    python-lint:
+      glob: "{core,tests}/**/*.py"
+      run: >-
+        bash -c 'QA_UID="$(id -u)" QA_GID="$(id -g)" docker compose -f docker-compose.qa.yml run --rm -T -u "$(id -u):$(id -g)" qa-python bash -euo pipefail -c '\''ruff check "$@" && ruff format --check "$@" && mypy --strict --cache-dir=/tmp/mypy-cache "$@"'\'' _ "$@"' _ {staged_files}
+
+    bash-lint:
+      glob: "{core,scripts}/**/*.sh"
+      run: >-
+        bash -c 'QA_UID="$(id -u)" QA_GID="$(id -g)" docker compose -f docker-compose.qa.yml run --rm -T -u "$(id -u):$(id -g)" qa-bash bash -euo pipefail -c '\''shellcheck -s bash -x -S warning "$@" && shfmt -i 2 -ci -d "$@"'\'' _ "$@"' _ {staged_files}
+
+    adapter-audit:
+      glob: "{templates/**,azure-pipelines/**,bitbucket/**,forgejo/**,.github/workflows/**,core/validate_adapters.py}"
+      run: >-
+        bash -c 'QA_UID="$(id -u)" QA_GID="$(id -g)" docker compose -f docker-compose.qa.yml run --rm -T -u "$(id -u):$(id -g)" qa-python python3 core/validate_adapters.py --root /app'
+
+    secret-scan:
+      glob: "**/*"
+      run: >-
+        bash -c 'QA_UID="$(id -u)" QA_GID="$(id -g)" docker compose -f docker-compose.qa.yml run --rm -T -u "$(id -u):$(id -g)" qa-python python3 -c '\''import pathlib, re, sys; pat = re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|(?:ghp|gho|ghu|ghs|npm)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{20,}"); ign = re.compile(r"example|placeholder|dummy|fake|mock|qa-secret-fixture-ok", re.I); hits = [f"{f}:{i}" for f in sys.argv[1:] if pathlib.Path(f).is_file() for i, l in enumerate(pathlib.Path(f).read_text(encoding="utf-8", errors="ignore").splitlines(), 1) if pat.search(l) and not ign.search(l)]; sys.exit(print("Exposed secrets:", hits, file=sys.stderr) or 1) if hits else None'\'' "$@"' _ {staged_files}
+
+commit-msg:
+  commands:
+    conventional-commits:
+      run: >-
+        bash -c 'grep -Eq "^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._-]+\))?!?: .+" "$1" || { echo "Commit message must follow Conventional Commits." >&2; exit 1; }' _ {1}

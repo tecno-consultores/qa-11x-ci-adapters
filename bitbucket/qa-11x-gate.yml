@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+#
+# Bitbucket Pipelines Reusable Step — QA-11X Verification-Only Quality Gate.
+# Scope: Read-only verification, AST blast-radius selection, Bitbucket Code Insights & PR_VERDICT.md.
+# Zero deploy, zero push, zero publish steps.
+
+image: "sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
+
+clone:
+  depth: full
+
+definitions:
+  steps:
+    - step: &qa-11x-verification-gate
+        name: "QA-11X Verification Gate"
+        max-time: 30
+        services:
+          - docker
+        script:
+          - |
+            set -euo pipefail
+            export QA_MAX_CONCURRENT_CONTAINERS=1
+            export COMPOSE_PARALLEL_LIMIT=1
+            export QA_TIER="${QA_TIER:-auto}"
+            export QA_LANG="${QA_LANG:-auto}"
+            export QA_BASE_REF="${QA_BASE_REF:-main}"
+            export QA_WORKING_DIRECTORY="${QA_WORKING_DIRECTORY:-.}"
+            export QA_PYTHON_IMAGE="${QA_PYTHON_IMAGE:-sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653}"
+            export QA_NODE_IMAGE="${QA_NODE_IMAGE:-sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9}"
+            export QA_GRAPHIFY_IMAGE="${QA_GRAPHIFY_IMAGE:-sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c}"
+            export QA_EXPORT_FORMAT="bitbucket"
+            bash "${QA_RUNNER_PATH:-core/qa-11x-ci-runner.sh}"
+        artifacts:
+          - .agents/artifacts/bb-code-insights.json
+          - .agents/artifacts/PR_VERDICT.md
+          - .agents/artifacts/ci_gate_result.json
+          - .agents/artifacts/qa-11x-audit.sarif
+
+pipelines:
+  pull-requests:
+    "**":
+      - step: *qa-11x-verification-gate
+  branches:
+    main:
+      - step: *qa-11x-verification-gate

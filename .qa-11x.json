@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 3,
+  "tier": "standard",
+  "tierConfirmedByUser": true,
+  "lang": "auto",
+  "stacks": [
+    "python",
+    "bash-scripts"
+  ],
+  "governanceDocs": {
+    "CHANGELOG.md": "present",
+    "TESTING.md": "present",
+    "SECURITY.md": "present"
+  },
+  "ruleZeroEphemeralDocker": true,
+  "roadmapPolicy": "living"
+}
