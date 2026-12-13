@@ -111,6 +111,8 @@ make qa-bats   # BATS + kcov across all 4 simulated CI providers (docs-only, pr-
 make qa-all    # Full serialized Rule Zero suite
 ```
 
+See [`TESTING.md`](TESTING.md), [`ROADMAP.md`](ROADMAP.md), [`CHANGELOG.md`](CHANGELOG.md), and [`SECURITY.md`](SECURITY.md) for testing, milestones, and security policy.
+
 ---
 
 ## Ecosystem

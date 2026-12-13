@@ -111,7 +111,7 @@ make qa-bats   # BATS + kcov rootless en los 4 proveedores simulados (docs-only,
 make qa-all    # Suite completa Rule Zero serializada
 ```
 
-Consulta [`TESTING.es.md`](TESTING.es.md), [`CHANGELOG.es.md`](CHANGELOG.es.md) y [`SECURITY.md`](SECURITY.md) para el detalle operativo.
+Consulta [`TESTING.es.md`](TESTING.es.md), [`ROADMAP.es.md`](ROADMAP.es.md), [`CHANGELOG.es.md`](CHANGELOG.es.md) y [`SECURITY.md`](SECURITY.md) para el detalle operativo, hitos y seguridad.
 
 ---
 
