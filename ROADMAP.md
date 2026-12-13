@@ -6,6 +6,7 @@
 > 🌐 **Language:** **English (Canonical)** · [🇪🇸 Leer en Español](ROADMAP.es.md)
 
 **Project:** `qa-11x-ci-adapters` (`tecno-consultores/qa-11x-ci-adapters`)  
+**Ecosystem Control Plane:** [`tecno-consultores/qa-11x-ecosystem`](https://github.com/tecno-consultores/qa-11x-ecosystem)  
 **Policy:** Strict **Verification-Only** CI/CD adapters (`QA-GIT-GATE-01`: zero deploy, zero `git push`, zero package publishing, zero write-back bots) backed by one pure Python 3.15 stdlib + Rule Zero Docker core (`core/`).
 
 > **LIVING ROADMAP POLICY (Pattern A — Standard QA-11X):**
@@ -31,7 +32,7 @@
 - [ ] Fix Azure DevOps native SARIF discovery by publishing `*.sarif` into the `CodeAnalysisLogs` build artifact alongside `PR_VERDICT.md` and parameterizing the agent pool (removing floating `ubuntu-latest` default).
 - [ ] Harden `core/qa-11x-ci-runner.sh`: enforce strict `@sha256:<64-hex>` validation at runtime for `--python-image`/`--node-image`/`--graphify-image`, bump pinned package default to `@sinfallas/mcp-qa-11x@3.20.1` with strict `QA_OFFLINE=1` mode (zero online `pnpm dlx`), execute test targets emitted by `select_tests_by_blast_radius.py`, and serialize `.agents/artifacts/ci_gate_result.json` (`schema_version: "1.0.0"`) via Python stdlib JSON (zero raw `printf`).
 - [ ] Align `core/sarif_to_ci.py` to the unified ecosystem SARIF v2.1.0 profile (`R6`): precedence `result.properties.severity > security-severity > rule.properties > level`, 4 levels `CRITICAL|HIGH|MEDIUM|LOW`, ignore `status: "rejected"` suppressions, preserve `partialFingerprints` emitted by core `sarifFormatter.ts`, and eliminate hardcoded `"0.1.0"` analyzer version strings.
-- [ ] Close repository governance parity: update `.qa-11x.json` `governanceDocs` values from `"present"` to `"enabled"` (adding `"ROADMAP.md": "enabled"`), create `SECURITY.es.md` mirroring `SECURITY.md`, and verify `QA-GIT-MODE-01` (`100755`) on `core/qa-11x-ci-runner.sh`.
+- [ ] Author `APPROVED` EARS feature specification (`docs/specs/features/v020-runner-and-provider-docs.spec.md`), upgrade `.qa-11x.json` to `tier: "enterprise"` (`governanceDocs` values `"present"` → `"enabled"` + `"ROADMAP.md": "enabled"`), create `SECURITY.es.md` mirroring `SECURITY.md`, fix `4` stale `github.com/sinfallas/qa-11x-*` links → `tecno-consultores/*`, synchronize the unified `10`-repo Ecosystem block, document real per-provider consumption & mirroring rules (`README.{md,es.md}` + `docs/consumption.{md,es.md}`: direct GitHub for Forgejo and Azure `type: github`, mandatory GitLab mirror for GitLab CI Components, Bitbucket snippet + SHA-40/vendored runner), and verify `QA-GIT-MODE-01` (`100755`) on `core/qa-11x-ci-runner.sh`.
 - [ ] Build the embedded offline laboratory under `tests/lab/` (`fixtures/{virgin,nominal,degraded}`, adversarial CI/SARIF mutants, `verify_lab.py` + `verify_providers.bats`) and wire `make qa-lab` (`< 60s`, `--network none`, Zero-Footprint, covering `R6`).
 
 ---

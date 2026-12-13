@@ -6,6 +6,7 @@
 > 🌐 **Idioma:** [🇬🇧 Read in English](ROADMAP.md) · **Español (Espejo 1:1)**
 
 **Proyecto:** `qa-11x-ci-adapters` (`tecno-consultores/qa-11x-ci-adapters`)  
+**Plano de Control del Ecosistema:** [`tecno-consultores/qa-11x-ecosystem`](https://github.com/tecno-consultores/qa-11x-ecosystem)  
 **Política:** Adaptadores CI/CD estrictamente **Solo-Verificación (`Verification-Only`)** (`QA-GIT-GATE-01`: cero despliegues, cero `git push`, cero publicación de paquetes y cero bots con escritura) respaldados por un único núcleo Python 3.15 stdlib + Docker Rule Zero (`core/`).
 
 > **POLÍTICA DE HOJA DE RUTA VIVA (Patrón A — Standard QA-11X):**
@@ -31,7 +32,7 @@
 - [ ] Corregir el descubrimiento nativo de SARIF en Azure DevOps publicando `*.sarif` en el artefacto `CodeAnalysisLogs` junto a `PR_VERDICT.md` y parametrizando el pool de agentes (eliminando el valor flotante `ubuntu-latest`).
 - [ ] Endurecer `core/qa-11x-ci-runner.sh`: exigir validación estricta `@sha256:<64-hex>` en tiempo de ejecución para `--python-image`/`--node-image`/`--graphify-image`, actualizar el paquete fijado a `@sinfallas/mcp-qa-11x@3.20.1` con modo estricto `QA_OFFLINE=1` (cero `pnpm dlx` online), ejecutar las pruebas seleccionadas por `select_tests_by_blast_radius.py` y serializar `.agents/artifacts/ci_gate_result.json` (`schema_version: "1.0.0"`) mediante JSON stdlib de Python (cero `printf` crudo).
 - [ ] Alinear `core/sarif_to_ci.py` con el perfil único SARIF v2.1.0 del ecosistema (`R6`): precedencia `result.properties.severity > security-severity > rule.properties > level`, 4 niveles `CRITICAL|HIGH|MEDIUM|LOW`, ignorar supresiones `status: "rejected"`, preservar `partialFingerprints` emitidos por `sarifFormatter.ts` del núcleo y eliminar la cadena fija `"0.1.0"` en la versión del analizador.
-- [ ] Cerrar paridad de gobernanza del repositorio: actualizar los valores de `governanceDocs` en `.qa-11x.json` de `"present"` a `"enabled"` (añadiendo `"ROADMAP.md": "enabled"`), crear `SECURITY.es.md` como espejo de `SECURITY.md` y verificar `QA-GIT-MODE-01` (`100755`) en `core/qa-11x-ci-runner.sh`.
+- [ ] Redactar especificación EARS `APPROVED` (`docs/specs/features/v020-runner-and-provider-docs.spec.md`), subir `.qa-11x.json` a `tier: "enterprise"` (`governanceDocs` `"present"` → `"enabled"` + `"ROADMAP.md": "enabled"`), crear `SECURITY.es.md` como espejo de `SECURITY.md`, corregir `4` enlaces obsoletos `github.com/sinfallas/qa-11x-*` → `tecno-consultores/*`, sincronizar el bloque unificado de `10` repositorios, documentar el consumo real y mirrors por plataforma (`README.{md,es.md}` + `docs/consumption.{md,es.md}`: GitHub directo para Forgejo y Azure `type: github`, requisito de mirror en GitLab para GitLab CI Components, bloque Bitbucket + runner SHA-40/vendored) y verificar `QA-GIT-MODE-01` (`100755`) en `core/qa-11x-ci-runner.sh`.
 - [ ] Construir el laboratorio embebido offline en `tests/lab/` (`fixtures/{virgin,nominal,degraded}`, mutantes adversarios CI/SARIF, `verify_lab.py` + `verify_providers.bats`) y conectar `make qa-lab` (`< 60s`, `--network none`, Zero-Footprint, cubriendo `R6`).
 
 ---
