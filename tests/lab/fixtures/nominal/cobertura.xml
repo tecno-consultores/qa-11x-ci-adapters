@@ -1,0 +1,6 @@
+<?xml version="1.0" ?>
+<coverage version="7.6" lines-valid="200" lines-covered="194" line-rate="0.97" branches-valid="80" branches-covered="77" branch-rate="0.9625">
+  <packages>
+    <package name="core" line-rate="0.97" branch-rate="0.9625"/>
+  </packages>
+</coverage>

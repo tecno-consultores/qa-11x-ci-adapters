@@ -1,0 +1,10 @@
+name: Mutant Shell Escape and Flow Mapping Duplicate Key
+on: [push]
+env: {tier: auto, tier: enterprise}
+jobs:
+  bad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: |
+          echo "$$UNSAFE_VAR"

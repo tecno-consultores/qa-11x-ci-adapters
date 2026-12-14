@@ -1,0 +1,197 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+# Embedded offline multi-provider BATS lab (REQ-001, REQ-002, REQ-004, REQ-006).
+
+setup() {
+  load '/opt/bats-libs/bats-support/load.bash'
+  load '/opt/bats-libs/bats-assert/load.bash'
+
+  REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd -P)"
+  RUNNER="${REPO_ROOT}/core/qa-11x-ci-runner.sh"
+  FIXTURES_DIR="${BATS_TEST_DIRNAME}/fixtures"
+  FAKE_BIN="${BATS_TEST_TMPDIR}/bin"
+  WORK_REPO="${BATS_TEST_TMPDIR}/repo"
+  mkdir -p "${FAKE_BIN}" "${WORK_REPO}"
+
+  unset GITLAB_CI TF_BUILD BITBUCKET_BUILD_NUMBER FORGEJO_ACTIONS GITEA_ACTIONS GITHUB_ACTIONS
+  unset CI_PIPELINE_SOURCE CI_MERGE_REQUEST_DIFF_BASE_SHA CI_COMMIT_BEFORE_SHA CI_COMMIT_SHA
+  unset BUILD_REASON SYSTEM_PULLREQUEST_TARGETBRANCH BITBUCKET_PR_DESTINATION_BRANCH
+  unset GITHUB_EVENT_NAME GITHUB_BASE_REF GITHUB_OUTPUT GITHUB_STEP_SUMMARY PR_BASE_SHA PR_HEAD_SHA
+  unset QA_TIER QA_LANG QA_BASE_REF QA_WORKING_DIRECTORY QA_EXPORT_FORMAT QA_EVENT_NAME QA_OFFLINE
+  unset QA_EMIT_ANNOTATIONS QA_COVERAGE_FILE QA_JUNIT_FILE QA_OPENVEX_FILE
+
+  cat >"${FAKE_BIN}/docker" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+QA_CORE_HOST=""
+APP_HOST=""
+CI_TMP_HOST=""
+args=("$@")
+i=0
+while [ "${i}" -lt "${#args[@]}" ]; do
+  a="${args[${i}]}"
+  if [ "${a}" = "-v" ]; then
+    i=$((i + 1))
+    spec="${args[${i}]}"
+    case "${spec}" in
+      *:/qa-core/core:ro|*:/qa-core/core) QA_CORE_HOST="${spec%%:/qa-core/core*}" ;;
+      *:/qa-core:ro|*:/qa-core) QA_CORE_HOST="${spec%%:/qa-core*}" ;;
+      *:/app:ro|*:/app) APP_HOST="${spec%%:/app*}" ;;
+      *:/ci-tmp:ro|*:/ci-tmp) CI_TMP_HOST="${spec%%:/ci-tmp*}" ;;
+    esac
+  elif [ "${a}" = "python3" ] || [ "${a}" = "sh" ] || [ "${a}" = "node" ] || [ "${a}" = "pnpm" ]; then
+    cmd=("${args[@]:${i}}")
+    break
+  fi
+  i=$((i + 1))
+done
+if [ -z "${cmd[0]:-}" ]; then
+  exit 0
+fi
+remapped=()
+for tok in "${cmd[@]}"; do
+  case "${tok}" in
+    /qa-core/core | /qa-core/core/*) [ -n "${QA_CORE_HOST}" ] && tok="${QA_CORE_HOST}${tok#/qa-core/core}" ;;
+    /qa-core | /qa-core/*) [ -n "${QA_CORE_HOST}" ] && tok="${QA_CORE_HOST}${tok#/qa-core}" ;;
+    /ci-tmp | /ci-tmp/*) [ -n "${CI_TMP_HOST}" ] && tok="${CI_TMP_HOST}${tok#/ci-tmp}" ;;
+    /app | /app/*) [ -n "${APP_HOST}" ] && tok="${APP_HOST}${tok#/app}" ;;
+  esac
+  remapped+=("${tok}")
+done
+case "${remapped[0]}" in
+  python3)
+    if [ -n "${QA_CORE_HOST}" ]; then
+      PYTHONPATH="$(dirname "${QA_CORE_HOST}")" exec /usr/bin/python3 "${remapped[@]:1}"
+    fi
+    exec /usr/bin/python3 "${remapped[@]:1}"
+    ;;
+  sh) exec sh "${remapped[@]:1}" ;;
+  node)
+    if [[ "${remapped[*]}" == *"audit --mode security --sarif"* ]]; then
+      [ -n "${MOCK_SARIF_FIXTURE:-}" ] && cat "${MOCK_SARIF_FIXTURE}"
+    fi
+    exit 0
+    ;;
+  pnpm)
+    echo "ERROR: online pnpm dlx must never run under QA_OFFLINE=1" >&2
+    exit 99
+    ;;
+esac
+EOF
+  chmod +x "${FAKE_BIN}/docker"
+
+  cat >"${FAKE_BIN}/make" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+target="${1:-}"
+if [ ! -f Makefile ] || ! grep -q "^${target}:" Makefile; then
+  exit 2
+fi
+awk -v t="${target}" '
+  $0 ~ "^" t ":" { active=1; next }
+  active && /^\t/ { sub(/^\t@?/, ""); print; next }
+  active { exit }
+' Makefile | env -u BASH_ENV bash -euo pipefail
+EOF
+  chmod +x "${FAKE_BIN}/make"
+}
+
+init_repo() {
+  local dir="$1"
+  git -C "${dir}" init -b main >/dev/null 2>&1
+  git -C "${dir}" config user.name "QA Lab"
+  git -C "${dir}" config user.email "qa-lab@example.com"
+  cp "${FIXTURES_DIR}/virgin/README.md" "${dir}/README.md"
+  git -C "${dir}" add README.md
+  git -C "${dir}" commit -m "chore: init virgin" >/dev/null 2>&1
+}
+
+@test "REQ-006 Virgin: repo without .qa-11x.json falls back to standard and emits ci_gate_result 1.0.0" {
+  init_repo "${WORK_REPO}"
+  printf '\nDocs update\n' >>"${WORK_REPO}/README.md"
+  git -C "${WORK_REPO}" add README.md
+  git -C "${WORK_REPO}" commit -m "docs: update" >/dev/null 2>&1
+
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}'"
+  assert_success
+  assert_output --partial "[QA-11X | Provider: local | Tier: standard | Path: docs-only]"
+
+  run /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema_version"]=="1.0.0" and d["tier"]=="standard" and d["verdict"]=="PASS"; print("VIRGIN_OK")' \
+    "${WORK_REPO}/.agents/artifacts/ci_gate_result.json"
+  assert_success
+  assert_output --partial "VIRGIN_OK"
+}
+
+@test "REQ-002 / REQ-004 / REQ-006 Nominal: all 5 providers emit native formats, annotations, R1 & metrics" {
+  init_repo "${WORK_REPO}"
+  mkdir -p "${WORK_REPO}/src" "${WORK_REPO}/.agents/artifacts" "${WORK_REPO}/.agents/.cache/coverage"
+  printf 'x = 1\n' >"${WORK_REPO}/src/app.py"
+  printf 'qa-lint:\n\t@echo "lint ok"\nqa-unit:\n\t@echo "blast unit ok"\n' >"${WORK_REPO}/Makefile"
+  cp "${FIXTURES_DIR}/nominal/qa-11x-r6.sarif" "${WORK_REPO}/.agents/artifacts/qa-11x-audit.sarif"
+  cp "${FIXTURES_DIR}/nominal/cobertura.xml" "${WORK_REPO}/.agents/.cache/coverage/cobertura.xml"
+  cp "${FIXTURES_DIR}/nominal/junit.xml" "${WORK_REPO}/.agents/.cache/coverage/junit.xml"
+  /usr/bin/python3 -c 'import hashlib,json,sys; core=json.load(open(sys.argv[1])); canon=json.dumps(core,sort_keys=True,separators=(",",":"),ensure_ascii=False); core["attestation_sha256"]=hashlib.sha256(canon.encode()).hexdigest(); open(sys.argv[2],"w").write(json.dumps(core,indent=2))' \
+    "${FIXTURES_DIR}/nominal/pr_verdict_attestation_core.json" \
+    "${WORK_REPO}/.agents/artifacts/pr_verdict_attestation.json"
+  git -C "${WORK_REPO}" add src/app.py Makefile
+  git -C "${WORK_REPO}" commit -m "feat: code change" >/dev/null 2>&1
+
+  # 1. GitLab
+  run env PATH="${FAKE_BIN}:${PATH}" GITLAB_CI=true QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}'"
+  assert_success
+  [ -s "${WORK_REPO}/.agents/artifacts/gl-sast-report.json" ]
+  [ -s "${WORK_REPO}/.agents/artifacts/gl-code-quality-report.json" ]
+
+  # 2. Azure DevOps (annotations + CodeAnalysisLogs SARIF staging)
+  run env PATH="${FAKE_BIN}:${PATH}" TF_BUILD=True QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}'"
+  assert_success
+  assert_output --partial "##vso[task.logissue type=error;sourcepath=src/db.py;"
+  [ -s "${WORK_REPO}/.agents/artifacts/code-analysis-logs/qa-11x-audit.sarif" ]
+
+  # 3. Bitbucket
+  run env PATH="${FAKE_BIN}:${PATH}" BITBUCKET_BUILD_NUMBER=7 QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}'"
+  assert_success
+  [ -s "${WORK_REPO}/.agents/artifacts/bb-code-insights.json" ]
+
+  # 4. Forgejo (::error annotations + GITHUB_OUTPUT)
+  local gh_out="${BATS_TEST_TMPDIR}/forgejo.out"
+  : >"${gh_out}"
+  run env PATH="${FAKE_BIN}:${PATH}" FORGEJO_ACTIONS=true GITHUB_OUTPUT="${gh_out}" QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}'"
+  assert_success
+  assert_output --partial "::error file=src/db.py,line=19"
+
+  # 5. GitHub
+  run env PATH="${FAKE_BIN}:${PATH}" GITHUB_ACTIONS=true QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}'"
+  assert_success
+  assert_output --partial "::error file=src/db.py,line=19"
+
+  run /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema_version"]=="1.0.0" and d["coverage"]["line_pct"]==97.0 and d["tests"]["total"]==42 and len(d["verdict_sha"])==12; print("NOMINAL_5_OK")' \
+    "${WORK_REPO}/.agents/artifacts/ci_gate_result.json"
+  assert_success
+  assert_output --partial "NOMINAL_5_OK"
+}
+
+@test "REQ-001 / REQ-002 / REQ-006 Degraded: rejects unpinned images, traversal workdir, and verifies QA-GIT-MODE-01" {
+  [ -x "${RUNNER}" ]
+  run bash "${RUNNER}" --python-image "sinfallas/base-python-uv:3.15"
+  assert_failure 1
+  assert_output --partial "@sha256:"
+
+  run bash "${RUNNER}" --node-image "alpine:latest"
+  assert_failure 1
+  assert_output --partial "@sha256:"
+
+  run bash "${RUNNER}" --working-directory "../escape"
+  assert_failure 1
+  assert_output --partial "Invalid working-directory"
+
+  run bash "${RUNNER}" --tier invalid-tier
+  assert_failure 1
+  assert_output --partial "Unsupported tier"
+}

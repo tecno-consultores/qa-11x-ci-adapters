@@ -3,7 +3,7 @@
 #
 # Bitbucket Pipelines Reusable Step — QA-11X Verification-Only Quality Gate.
 # Scope: Read-only verification, AST blast-radius selection, Bitbucket Code Insights & PR_VERDICT.md.
-# Zero deploy, zero push, zero publish steps.
+# Zero new OCI images; zero deploy, zero push, zero publish steps.
 
 image: "sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
 
@@ -30,7 +30,39 @@ definitions:
             export QA_NODE_IMAGE="${QA_NODE_IMAGE:-sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9}"
             export QA_GRAPHIFY_IMAGE="${QA_GRAPHIFY_IMAGE:-sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c}"
             export QA_EXPORT_FORMAT="bitbucket"
-            bash "${QA_RUNNER_PATH:-core/qa-11x-ci-runner.sh}"
+            RESOLVED_RUNNER=""
+            if [ -n "${QA_ADAPTERS_REPO_URL:-}" ]; then
+              if [[ "${QA_ADAPTERS_REPO_URL}" != https://* ]]; then
+                printf "ERROR: QA_ADAPTERS_REPO_URL must use https://.\n" >&2
+                exit 1
+              fi
+              if [[ ! "${QA_ADAPTERS_REF_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+                printf "ERROR: QA_ADAPTERS_REF_SHA must be a pinned 40-hex commit SHA.\n" >&2
+                exit 1
+              fi
+              ADAPTERS_TMP="$(mktemp -d "${TMPDIR:-/tmp}/qa11x-adapters.XXXXXX")"
+              trap 'rm -rf "${ADAPTERS_TMP}"' EXIT
+              git -C "${ADAPTERS_TMP}" init -q
+              git -C "${ADAPTERS_TMP}" remote add origin "${QA_ADAPTERS_REPO_URL}"
+              git -C "${ADAPTERS_TMP}" fetch --depth 1 origin "${QA_ADAPTERS_REF_SHA}"
+              git -C "${ADAPTERS_TMP}" checkout --detach -q FETCH_HEAD
+              RESOLVED_RUNNER="${ADAPTERS_TMP}/core/qa-11x-ci-runner.sh"
+            else
+              RUNNER_PATH="${QA_RUNNER_PATH:-core/qa-11x-ci-runner.sh}"
+              if [[ "${RUNNER_PATH}" == /* ]] || [[ "${RUNNER_PATH}" == *".."* ]] || [ -L "${RUNNER_PATH}" ] || [ ! -f "${RUNNER_PATH}" ]; then
+                printf "ERROR: Invalid vendored QA_RUNNER_PATH '%s' (SEC-PATH-01).\n" "${RUNNER_PATH}" >&2
+                exit 1
+              fi
+              if [ -n "${QA_RUNNER_SHA256:-}" ]; then
+                if [[ ! "${QA_RUNNER_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+                  printf "ERROR: QA_RUNNER_SHA256 must be a 64-hex lowercase SHA-256 digest.\n" >&2
+                  exit 1
+                fi
+                printf '%s  %s\n' "${QA_RUNNER_SHA256}" "${RUNNER_PATH}" | sha256sum -c -
+              fi
+              RESOLVED_RUNNER="${RUNNER_PATH}"
+            fi
+            bash "${RESOLVED_RUNNER}"
         artifacts:
           - .agents/artifacts/bb-code-insights.json
           - .agents/artifacts/PR_VERDICT.md

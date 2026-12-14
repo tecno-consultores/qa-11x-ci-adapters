@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "tier": "standard",
+  "tier": "enterprise",
   "tierConfirmedByUser": true,
   "lang": "auto",
   "stacks": [
@@ -8,10 +8,13 @@
     "bash-scripts"
   ],
   "governanceDocs": {
-    "CHANGELOG.md": "present",
-    "TESTING.md": "present",
-    "SECURITY.md": "present"
+    "CHANGELOG.md": "enabled",
+    "TESTING.md": "enabled",
+    "SECURITY.md": "enabled",
+    "ROADMAP.md": "enabled"
   },
   "ruleZeroEphemeralDocker": true,
-  "roadmapPolicy": "living"
+  "roadmapPolicy": "living",
+  "specsDir": "docs/specs/features",
+  "requireFeatureSpecs": true
 }

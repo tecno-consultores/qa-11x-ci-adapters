@@ -3,7 +3,7 @@
 #
 # Forgejo / Gitea Composite Action — QA-11X Verification-Only Quality Gate.
 # Scope: 1:1 inputs/outputs parity with qa-11x-pr-check for self-hosted Forgejo/Gitea runners.
-# Zero deploy, zero push, zero publish steps.
+# Zero new OCI images; zero deploy, zero push, zero publish steps.
 
 name: "QA-11X Verification Gate (Forgejo / Gitea)"
 description: "Verification-only proportional AST quality gate using ephemeral non-root Docker containers (Rule Zero)."
@@ -41,6 +41,14 @@ inputs:
     description: "Native SARIF export format (auto | none | gitlab | bitbucket | summary)."
     required: false
     default: "summary"
+  offline:
+    description: "Set to '1' to enforce strict QA_OFFLINE=1 mode (zero online pnpm dlx calls)."
+    required: false
+    default: "0"
+  emit-annotations:
+    description: "Emit escaped Forgejo/GitHub ::error/::warning inline annotations (true | false)."
+    required: false
+    default: "true"
   timeout-minutes:
     description: "Bounded execution timeout in minutes."
     required: false
@@ -72,7 +80,7 @@ outputs:
     description: "Path to generated QA-11X SARIF security report (if created)."
     value: ${{ steps.qa-11x-runner.outputs.sarif-path }}
   verdict-sha:
-    description: "Short SHA-256 attestation digest from pr_verdict_attestation.json (if created)."
+    description: "Short SHA-256 attestation digest from pr_verdict_attestation.json or fallback."
     value: ${{ steps.qa-11x-runner.outputs.verdict-sha }}
 
 runs:
@@ -90,6 +98,8 @@ runs:
         QA_NODE_IMAGE: ${{ inputs.node-image }}
         QA_GRAPHIFY_IMAGE: ${{ inputs.graphify-image }}
         QA_EXPORT_FORMAT: ${{ inputs.export-format }}
+        QA_OFFLINE: ${{ inputs.offline }}
+        QA_EMIT_ANNOTATIONS: ${{ inputs.emit-annotations }}
         QA_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
         QA_MAX_CONCURRENT_CONTAINERS: "1"
         COMPOSE_PARALLEL_LIMIT: "1"
@@ -105,6 +115,10 @@ runs:
         fi
         TIMEOUT_SEC=$((QA_TIMEOUT_MINUTES * 60))
         RUNNER_SCRIPT="${ACTION_DIR}/../../core/qa-11x-ci-runner.sh"
+        if [ -L "${RUNNER_SCRIPT}" ] || [ ! -f "${RUNNER_SCRIPT}" ]; then
+          printf "ERROR: Shared runner script missing or symlinked: '%s'.\n" "${RUNNER_SCRIPT}" >&2
+          exit 1
+        fi
         if command -v timeout >/dev/null 2>&1; then
           timeout "${TIMEOUT_SEC}" bash "${RUNNER_SCRIPT}"
         else

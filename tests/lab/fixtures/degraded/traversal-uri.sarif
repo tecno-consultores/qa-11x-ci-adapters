@@ -1,0 +1,34 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "QA-11X",
+          "version": "3.20.1"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "SEC-PATH-01",
+          "level": "error",
+          "message": {
+            "text": "Traversal attempt"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "../../etc/passwd"
+                },
+                "region": {
+                  "startLine": 1
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

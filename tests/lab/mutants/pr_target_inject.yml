@@ -1,0 +1,10 @@
+name: Mutant PR Target and Template Injection
+on:
+  pull_request_target:
+    branches: [main]
+jobs:
+  bad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: echo "${{ github.event.pull_request.title }}"

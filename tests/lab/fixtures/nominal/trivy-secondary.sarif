@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Trivy",
+          "version": "0.60.0",
+          "rules": [
+            {
+              "id": "SEC-SQLI-01",
+              "name": "SQLInjection",
+              "properties": {
+                "tags": [
+                  "external/cwe/cwe-94"
+                ]
+              }
+            },
+            {
+              "id": "TRIVY-DS-001",
+              "name": "RootUserCheck",
+              "properties": {
+                "security-severity": "5.5"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "SEC-SQLI-01",
+          "level": "warning",
+          "partialFingerprints": {
+            "primaryLocationLineHash": "1111111111111111111111111111111111111111111111111111111111111111"
+          },
+          "message": {
+            "text": "Duplicate fingerprint with lower severity should keep CRITICAL"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/db.py"
+                },
+                "region": {
+                  "startLine": 19
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "TRIVY-DS-001",
+          "level": "warning",
+          "partialFingerprints": {
+            "primaryLocationLineHash": "6666666666666666666666666666666666666666666666666666666666666666"
+          },
+          "message": {
+            "text": "Unique secondary scanner finding"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Dockerfile"
+                },
+                "region": {
+                  "startLine": 12
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

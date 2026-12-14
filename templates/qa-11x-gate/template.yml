@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
 #
 # GitLab CI/CD Component — QA-11X Verification-Only Quality Gate.
-# Scope: Read-only verification, AST blast-radius selection, SARIF -> GitLab SAST v15 & Code Quality.
+# Scope: Read-only verification, AST blast-radius selection, SARIF -> GitLab SAST v15,
+#        Code Quality, Cobertura coverage_report, and JUnit reports. Zero new OCI images.
 # Zero deploy, zero push, zero publish steps.
 
 spec:
@@ -31,6 +32,9 @@ spec:
     working_directory:
       default: "."
       description: "Relative working directory inside the repository."
+    bash_image:
+      default: "sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d"
+      description: "Digest-pinned ephemeral non-root Bash runner image (zero new OCI images)."
     python_image:
       default: "sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653"
       description: "Digest-pinned ephemeral non-root Python container image."
@@ -42,10 +46,23 @@ spec:
       description: "Digest-pinned ephemeral non-root Graphify AST container image."
     runner_path:
       default: "./core/qa-11x-ci-runner.sh"
-      description: "Path to the shared QA-11X verification runner script."
+      description: "Relative path to a vendored qa-11x-ci-runner.sh inside the target repository."
+    runner_sha256:
+      default: ""
+      description: "Optional 64-hex lowercase SHA-256 digest verifying vendored runner_path."
+    adapters_repo_url:
+      default: ""
+      description: "Optional HTTPS URL of your GitLab mirror of qa-11x-ci-adapters for SHA-40 fetch."
+    adapters_ref_sha:
+      default: ""
+      description: "Mandatory 40-hex commit SHA for fail-closed git checkout --detach when fetching."
+    offline:
+      default: "0"
+      description: "Set to '1' to enforce strict QA_OFFLINE=1 mode (zero online pnpm dlx calls)."
 ---
 qa-11x-gate:
   stage: $[[ inputs.stage ]]
+  image: "$[[ inputs.bash_image ]]"
   timeout: 30m
   variables:
     GIT_DEPTH: "0"
@@ -59,11 +76,46 @@ qa-11x-gate:
     QA_NODE_IMAGE: "$[[ inputs.node_image ]]"
     QA_GRAPHIFY_IMAGE: "$[[ inputs.graphify_image ]]"
     QA_RUNNER_PATH: "$[[ inputs.runner_path ]]"
+    QA_RUNNER_SHA256: "$[[ inputs.runner_sha256 ]]"
+    QA_ADAPTERS_REPO_URL: "$[[ inputs.adapters_repo_url ]]"
+    QA_ADAPTERS_REF_SHA: "$[[ inputs.adapters_ref_sha ]]"
+    QA_OFFLINE: "$[[ inputs.offline ]]"
     QA_EXPORT_FORMAT: "gitlab"
   script:
     - |
       set -euo pipefail
-      bash "${QA_RUNNER_PATH}"
+      RESOLVED_RUNNER=""
+      if [ -n "${QA_ADAPTERS_REPO_URL}" ]; then
+        if [[ "${QA_ADAPTERS_REPO_URL}" != https://* ]]; then
+          printf "ERROR: adapters_repo_url must use https://.\n" >&2
+          exit 1
+        fi
+        if [[ ! "${QA_ADAPTERS_REF_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+          printf "ERROR: adapters_ref_sha must be a pinned 40-hex commit SHA.\n" >&2
+          exit 1
+        fi
+        ADAPTERS_TMP="$(mktemp -d "${TMPDIR:-/tmp}/qa11x-adapters.XXXXXX")"
+        trap 'rm -rf "${ADAPTERS_TMP}"' EXIT
+        git -C "${ADAPTERS_TMP}" init -q
+        git -C "${ADAPTERS_TMP}" remote add origin "${QA_ADAPTERS_REPO_URL}"
+        git -C "${ADAPTERS_TMP}" fetch --depth 1 origin "${QA_ADAPTERS_REF_SHA}"
+        git -C "${ADAPTERS_TMP}" checkout --detach -q FETCH_HEAD
+        RESOLVED_RUNNER="${ADAPTERS_TMP}/core/qa-11x-ci-runner.sh"
+      else
+        if [[ "${QA_RUNNER_PATH}" == /* ]] || [[ "${QA_RUNNER_PATH}" == *".."* ]] || [ -L "${QA_RUNNER_PATH}" ] || [ ! -f "${QA_RUNNER_PATH}" ]; then
+          printf "ERROR: Invalid vendored runner_path '%s' (SEC-PATH-01).\n" "${QA_RUNNER_PATH}" >&2
+          exit 1
+        fi
+        if [ -n "${QA_RUNNER_SHA256}" ]; then
+          if [[ ! "${QA_RUNNER_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
+            printf "ERROR: runner_sha256 must be a 64-hex lowercase SHA-256 digest.\n" >&2
+            exit 1
+          fi
+          printf '%s  %s\n' "${QA_RUNNER_SHA256}" "${QA_RUNNER_PATH}" | sha256sum -c -
+        fi
+        RESOLVED_RUNNER="${QA_RUNNER_PATH}"
+      fi
+      bash "${RESOLVED_RUNNER}"
   artifacts:
     when: always
     expire_in: 14 days
@@ -76,6 +128,10 @@ qa-11x-gate:
     reports:
       sast: .agents/artifacts/gl-sast-report.json
       codequality: .agents/artifacts/gl-code-quality-report.json
+      junit: .agents/.cache/coverage/junit.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: .agents/.cache/coverage/cobertura.xml
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "schedule"'

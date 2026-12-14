@@ -38,7 +38,7 @@ htmlcov/
 **/.ruff_cache/
 .uv/
 **/.uv/
-mutants/
+/mutants/
 .mutmut-cache
 
 # Bash / BATS / kcov / Reports

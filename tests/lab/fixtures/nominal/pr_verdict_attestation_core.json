@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-14T12:00:00Z",
+  "git_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "git_tree_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "worktree_clean": true,
+  "manifest_sha256": null,
+  "verdict": "APTO PARA MERGE",
+  "risk_level": "BAJO",
+  "changed_files": [
+    "core/sarif_to_ci.py"
+  ],
+  "ast_dependents": [],
+  "qa_evidence_stages": [
+    "unit",
+    "bats"
+  ],
+  "release_gate": {
+    "decision": "GO",
+    "scope": "full"
+  },
+  "diff_coverage": {
+    "status": "PASS",
+    "line_coverage_pct": 98.5,
+    "branch_coverage_pct": 96.2
+  },
+  "breaker_health": {
+    "blocked": false,
+    "max_streak": 0,
+    "total_oscillations": 0
+  },
+  "blocking_reasons": []
+}

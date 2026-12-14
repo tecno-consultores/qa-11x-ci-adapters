@@ -1,0 +1,10 @@
+name: Mutant Verification-Only Violation
+on: [push]
+permissions: write-all
+jobs:
+  bad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: git push origin main
+      - run: pnpm publish --no-git-checks

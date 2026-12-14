@@ -1,0 +1,9 @@
+name: Mutant NPM and Unpinned Image
+on: [push]
+jobs:
+  bad:
+    runs-on: ubuntu-24.04
+    container:
+      image: sinfallas/base-node-ionic:26
+    steps:
+      - run: npm run lint

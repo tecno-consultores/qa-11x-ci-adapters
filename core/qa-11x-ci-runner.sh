@@ -13,7 +13,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 DEFAULT_PYTHON_IMAGE="sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653"
 DEFAULT_NODE_IMAGE="sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9"
 DEFAULT_GRAPHIFY_IMAGE="sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
-MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.20.0"
+MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.20.1"
 
 INPUT_TIER="${QA_TIER:-${INPUT_TIER:-auto}}"
 INPUT_LANG="${QA_LANG:-${INPUT_LANG:-auto}}"
@@ -24,6 +24,9 @@ INPUT_NODE_IMAGE="${QA_NODE_IMAGE:-${INPUT_NODE_IMAGE:-${DEFAULT_NODE_IMAGE}}}"
 INPUT_GRAPHIFY_IMAGE="${QA_GRAPHIFY_IMAGE:-${INPUT_GRAPHIFY_IMAGE:-${DEFAULT_GRAPHIFY_IMAGE}}}"
 INPUT_EVENT="${QA_EVENT_NAME:-${EVENT_NAME:-}}"
 EXPORT_FORMAT="${QA_EXPORT_FORMAT:-auto}"
+INPUT_COVERAGE_FILE="${QA_COVERAGE_FILE:-}"
+INPUT_JUNIT_FILE="${QA_JUNIT_FILE:-}"
+INPUT_OPENVEX_FILE="${QA_OPENVEX_FILE:-}"
 
 usage() {
   cat <<'EOF'
@@ -32,11 +35,14 @@ Usage: qa-11x-ci-runner.sh [options]
   --lang <auto|en|es>
   --base-ref <git-ref>
   --working-directory <relative-path>
-  --python-image <image@sha256:digest>
-  --node-image <image@sha256:digest>
-  --graphify-image <image@sha256:digest>
+  --python-image <image@sha256:64-hex>
+  --node-image <image@sha256:64-hex>
+  --graphify-image <image@sha256:64-hex>
   --event <pull_request|push|schedule|workflow_dispatch>
   --export-format <auto|none|gitlab|bitbucket|summary>
+  --coverage-file <relative-path>
+  --junit-file <relative-path>
+  --openvex-file <relative-path>
   --help
 EOF
 }
@@ -78,6 +84,18 @@ parse_args() {
         ;;
       --export-format)
         EXPORT_FORMAT="${2:?missing value for --export-format}"
+        shift 2
+        ;;
+      --coverage-file)
+        INPUT_COVERAGE_FILE="${2:?missing value for --coverage-file}"
+        shift 2
+        ;;
+      --junit-file)
+        INPUT_JUNIT_FILE="${2:?missing value for --junit-file}"
+        shift 2
+        ;;
+      --openvex-file)
+        INPUT_OPENVEX_FILE="${2:?missing value for --openvex-file}"
         shift 2
         ;;
       --help | -h)
@@ -137,9 +155,9 @@ validate_inputs() {
       exit 1
       ;;
   esac
-  local image_re='^[a-z0-9][a-z0-9._/:@-]+$'
+  local image_re='^[a-z0-9][a-z0-9._/-]*(:[A-Za-z0-9_.-]+)?@sha256:[0-9a-f]{64}$'
   if [[ ! "${INPUT_PYTHON_IMAGE}" =~ ${image_re} ]] || [[ ! "${INPUT_NODE_IMAGE}" =~ ${image_re} ]] || [[ ! "${INPUT_GRAPHIFY_IMAGE}" =~ ${image_re} ]]; then
-    printf 'ERROR: Invalid Docker image specification.\n' >&2
+    printf 'ERROR: Invalid Docker image specification (expected immutable @sha256:<64-hex> digest).\n' >&2
     exit 1
   fi
 }
@@ -303,6 +321,34 @@ run_python_ro() {
     "$@"
 }
 
+parse_blast_selected_targets() {
+  local blast_out="$1"
+  BLAST_TARGETS=()
+  local key val target existing seen
+  while IFS='=' read -r key val; do
+    [ "${val}" = "true" ] || continue
+    target=""
+    case "${key}" in
+      run_full_regression | run_backend) target="qa-unit" ;;
+      run_frontend) target="qa-frontend" ;;
+      run_mobile) target="qa-mobile" ;;
+      run_mcp) target="qa-mcp" ;;
+      run_ai_offline) target="qa-ai-offline" ;;
+      run_meta_qa) target="qa-meta" ;;
+      validate_calm) target="validate-calm" ;;
+    esac
+    if [ -n "${target}" ]; then
+      seen=0
+      for existing in "${BLAST_TARGETS[@]}"; do
+        [ "${existing}" = "${target}" ] && seen=1
+      done
+      if [ "${seen}" -eq 0 ]; then
+        BLAST_TARGETS+=("${target}")
+      fi
+    fi
+  done <"${blast_out}"
+}
+
 compute_blast_plan() {
   local norm_event="$1"
   local changed_file="$2"
@@ -310,6 +356,7 @@ compute_blast_plan() {
   BLAST_PLAN_TIER="pr-targeted"
   SAVINGS_PCT="50"
   GRAPH_STATUS="SKIPPED"
+  BLAST_TARGETS=()
 
   if [ "${EFFECTIVE_TIER}" != "starter" ] && { [ "${EFFECTIVE_TIER}" = "enterprise" ] || [ -f ".agents/scripts/select_tests_by_blast_radius.py" ]; }; then
     if [ ! -s "graphify-out/graph.json" ]; then
@@ -356,6 +403,7 @@ compute_blast_plan() {
     parsed_savings="$(grep -E '^estimated_savings_pct=' "${blast_out}" | tail -n 1 | cut -d= -f2 || true)"
     [ -n "${parsed_tier}" ] && BLAST_PLAN_TIER="${parsed_tier}"
     [ -n "${parsed_savings}" ] && SAVINGS_PCT="${parsed_savings}"
+    parse_blast_selected_targets "${blast_out}"
     return 0
   fi
 
@@ -369,6 +417,27 @@ compute_blast_plan() {
   else
     BLAST_PLAN_TIER="full-regression"
     SAVINGS_PCT="0"
+  fi
+}
+
+run_blast_selected_tests() {
+  [ "${#BLAST_TARGETS[@]}" -gt 0 ] || return 0
+  local target target_rc ran_any=0
+  for target in "${BLAST_TARGETS[@]}"; do
+    if command -v make >/dev/null 2>&1 && [ -f "Makefile" ] && grep -q "^${target}:" Makefile; then
+      target_rc=0
+      make "${target}" || target_rc=$?
+      ran_any=1
+      if [ "${target_rc}" -eq 20 ]; then
+        SKIPPED_GATES=$((SKIPPED_GATES + 1))
+      elif [ "${target_rc}" -ne 0 ]; then
+        return "${target_rc}"
+      fi
+    fi
+  done
+  if [ "${ran_any}" -eq 0 ]; then
+    printf '⚠️ [SKIPPED] Selected blast targets (%s) have no matching Makefile target.\n' "${BLAST_TARGETS[*]}"
+    SKIPPED_GATES=$((SKIPPED_GATES + 1))
   fi
 }
 
@@ -433,7 +502,7 @@ run_sarif_audit_gate() {
     SARIF_PATH=".agents/artifacts/qa-11x-audit.sarif"
     return 0
   fi
-  printf '⚠️ [SKIPPED] Security SARIF audit omitted (no local mcp-server/dist/index.js and pnpm dlx unavailable).\n'
+  printf '⚠️ [SKIPPED] Security SARIF audit omitted (QA_OFFLINE=%s or no local mcp-server/dist/index.js).\n' "${QA_OFFLINE:-0}"
   SKIPPED_GATES=$((SKIPPED_GATES + 1))
 }
 
@@ -507,17 +576,59 @@ run_sarif_converter() {
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
     -e PYTHONDONTWRITEBYTECODE=1 \
-    -v "${SCRIPT_DIR}:/qa-core:ro" \
+    -e PYTHONPATH=/qa-core \
+    -e QA11X_ATTESTATION_KEY="${QA11X_ATTESTATION_KEY:-}" \
+    -e QA_GATE_PROVIDER="${QA_GATE_PROVIDER:-}" \
+    -e QA_GATE_TIER="${QA_GATE_TIER:-}" \
+    -e QA_GATE_LANG="${QA_GATE_LANG:-}" \
+    -e QA_GATE_BLAST_PLAN_TIER="${QA_GATE_BLAST_PLAN_TIER:-}" \
+    -e QA_GATE_SAVINGS_PCT="${QA_GATE_SAVINGS_PCT:-0}" \
+    -e QA_GATE_GRAPH="${QA_GATE_GRAPH:-SKIPPED}" \
+    -e QA_GATE_SKIPPED_GATES="${QA_GATE_SKIPPED_GATES:-0}" \
+    -e QA_GATE_SARIF_PATH="${QA_GATE_SARIF_PATH:-}" \
+    -e QA_GATE_VERDICT_SHA="${QA_GATE_VERDICT_SHA:-}" \
+    -e QA_GATE_EXPORTS="${QA_GATE_EXPORTS:-}" \
+    -e QA_GATE_VERDICT="${QA_GATE_VERDICT:-FAIL}" \
+    -e QA_GATE_EXIT_CODE="${QA_GATE_EXIT_CODE:-1}" \
+    -v "${SCRIPT_DIR}:/qa-core/core:ro" \
     -v "$(pwd):/app" \
     -w /app \
     "${INPUT_PYTHON_IMAGE}" \
-    python3 /qa-core/sarif_to_ci.py "$@"
+    python3 /qa-core/core/sarif_to_ci.py "$@"
+}
+
+discover_metrics_paths() {
+  COVERAGE_FILE_PATH="${INPUT_COVERAGE_FILE}"
+  if [ -z "${COVERAGE_FILE_PATH}" ]; then
+    local cand
+    for cand in .agents/.cache/coverage/cobertura.xml .agents/.cache/coverage/python.xml .agents/.cache/coverage/bash.xml .agents/.cache/coverage/lcov.info; do
+      if [ -s "${cand}" ] && [ ! -L "${cand}" ]; then
+        COVERAGE_FILE_PATH="${cand}"
+        break
+      fi
+    done
+  fi
+  JUNIT_FILE_PATH="${INPUT_JUNIT_FILE}"
+  if [ -z "${JUNIT_FILE_PATH}" ] && [ -s ".agents/.cache/coverage/junit.xml" ] && [ ! -L ".agents/.cache/coverage/junit.xml" ]; then
+    JUNIT_FILE_PATH=".agents/.cache/coverage/junit.xml"
+  fi
 }
 
 export_native_sarif_reports() {
   local provider="$1"
   [ -n "${SARIF_PATH}" ] && [ -s "${SARIF_PATH}" ] || return 0
   [ "${EXPORT_FORMAT}" = "none" ] && return 0
+
+  local extra_args=()
+  if [ -n "${INPUT_OPENVEX_FILE}" ]; then
+    extra_args+=(--openvex "${INPUT_OPENVEX_FILE}")
+  fi
+  if [ -n "${COVERAGE_FILE_PATH}" ]; then
+    extra_args+=(--coverage "${COVERAGE_FILE_PATH}")
+  fi
+  if [ -n "${JUNIT_FILE_PATH}" ]; then
+    extra_args+=(--junit "${JUNIT_FILE_PATH}")
+  fi
 
   local mode="${EXPORT_FORMAT}"
   if [ "${mode}" = "auto" ]; then
@@ -530,19 +641,42 @@ export_native_sarif_reports() {
 
   case "${mode}" in
     gitlab)
-      run_sarif_converter --input "${SARIF_PATH}" --format gitlab-sast --output .agents/artifacts/gl-sast-report.json
-      run_sarif_converter --input "${SARIF_PATH}" --format gitlab-codequality --output .agents/artifacts/gl-code-quality-report.json
+      run_sarif_converter --input "${SARIF_PATH}" --format gitlab-sast --output .agents/artifacts/gl-sast-report.json "${extra_args[@]}"
+      run_sarif_converter --input "${SARIF_PATH}" --format gitlab-codequality --output .agents/artifacts/gl-code-quality-report.json "${extra_args[@]}"
       EXPORTED_REPORTS=".agents/artifacts/gl-sast-report.json,.agents/artifacts/gl-code-quality-report.json"
       ;;
     bitbucket)
-      run_sarif_converter --input "${SARIF_PATH}" --format bitbucket-insights --output .agents/artifacts/bb-code-insights.json
+      run_sarif_converter --input "${SARIF_PATH}" --format bitbucket-insights --output .agents/artifacts/bb-code-insights.json "${extra_args[@]}"
       EXPORTED_REPORTS=".agents/artifacts/bb-code-insights.json"
       ;;
     summary)
-      run_sarif_converter --input "${SARIF_PATH}" --format summary-md --output .agents/artifacts/sarif-summary.md
+      run_sarif_converter --input "${SARIF_PATH}" --format summary-md --output .agents/artifacts/sarif-summary.md "${extra_args[@]}"
       EXPORTED_REPORTS=".agents/artifacts/sarif-summary.md"
       ;;
   esac
+
+  if [ "${QA_EMIT_ANNOTATIONS:-true}" != "false" ]; then
+    case "${provider}" in
+      forgejo | github)
+        run_sarif_converter --input "${SARIF_PATH}" --format forgejo-annotations "${extra_args[@]}" || true
+        ;;
+      azure)
+        run_sarif_converter --input "${SARIF_PATH}" --format azure-annotations "${extra_args[@]}" || true
+        mkdir -p .agents/artifacts/code-analysis-logs
+        cp "${SARIF_PATH}" .agents/artifacts/code-analysis-logs/qa-11x-audit.sarif
+        ;;
+    esac
+  fi
+}
+
+resolve_verdict_sha() {
+  local sha_out=""
+  if [ -f ".agents/artifacts/pr_verdict_attestation.json" ] && [ ! -L ".agents/artifacts/pr_verdict_attestation.json" ]; then
+    sha_out="$(run_sarif_converter --verify-attestation .agents/artifacts/pr_verdict_attestation.json 2>/dev/null | head -n 1 || true)"
+  elif [ -n "${SARIF_PATH}" ] && [ -s "${SARIF_PATH}" ]; then
+    sha_out="$(run_sarif_converter --fallback-attestation "${SARIF_PATH}" 2>/dev/null | head -n 1 || true)"
+  fi
+  printf '%s' "${sha_out}"
 }
 
 write_gate_verdict() {
@@ -559,32 +693,40 @@ write_gate_verdict() {
     fi
   fi
 
+  discover_metrics_paths
+
   if [ "${rc}" -ne 0 ] && [ -n "${SARIF_PATH}" ] && [ -z "${EXPORTED_REPORTS}" ]; then
     export_native_sarif_reports "${PROVIDER}" || true
   fi
 
-  local verdict_sha=""
-  if [ -f ".agents/artifacts/pr_verdict_attestation.json" ] && [ ! -L ".agents/artifacts/pr_verdict_attestation.json" ]; then
-    verdict_sha="$(sed -nE 's/.*"attestation_sha256"[[:space:]]*:[[:space:]]*"([0-9a-fA-F]{12,64})".*/\1/p' .agents/artifacts/pr_verdict_attestation.json | head -n 1 | cut -c1-12 || true)"
-  fi
+  local verdict_sha
+  verdict_sha="$(resolve_verdict_sha)"
 
   mkdir -p .agents/artifacts
-  {
-    printf '{\n'
-    printf '  "provider": "%s",\n' "${PROVIDER}"
-    printf '  "tier": "%s",\n' "${EFFECTIVE_TIER}"
-    printf '  "lang": "%s",\n' "${EFFECTIVE_LANG}"
-    printf '  "blast_plan_tier": "%s",\n' "${BLAST_PLAN_TIER}"
-    printf '  "estimated_savings_pct": %s,\n' "${SAVINGS_PCT}"
-    printf '  "graph": "%s",\n' "${GRAPH_STATUS}"
-    printf '  "skipped_gates": %s,\n' "${SKIPPED_GATES}"
-    printf '  "sarif_path": "%s",\n' "${SARIF_PATH}"
-    printf '  "verdict_sha": "%s",\n' "${verdict_sha}"
-    printf '  "exports": "%s",\n' "${EXPORTED_REPORTS}"
-    printf '  "verdict": "%s",\n' "${verdict}"
-    printf '  "exit_code": %s\n' "${rc}"
-    printf '}\n'
-  } >.agents/artifacts/ci_gate_result.json
+  export QA_GATE_PROVIDER="${PROVIDER}"
+  export QA_GATE_TIER="${EFFECTIVE_TIER}"
+  export QA_GATE_LANG="${EFFECTIVE_LANG}"
+  export QA_GATE_BLAST_PLAN_TIER="${BLAST_PLAN_TIER}"
+  export QA_GATE_SAVINGS_PCT="${SAVINGS_PCT}"
+  export QA_GATE_GRAPH="${GRAPH_STATUS}"
+  export QA_GATE_SKIPPED_GATES="${SKIPPED_GATES}"
+  export QA_GATE_SARIF_PATH="${SARIF_PATH}"
+  export QA_GATE_VERDICT_SHA="${verdict_sha}"
+  export QA_GATE_EXPORTS="${EXPORTED_REPORTS}"
+  export QA_GATE_VERDICT="${verdict}"
+  export QA_GATE_EXIT_CODE="${rc}"
+
+  local metric_args=()
+  if [ -n "${COVERAGE_FILE_PATH}" ]; then
+    metric_args+=(--coverage "${COVERAGE_FILE_PATH}")
+  fi
+  if [ -n "${JUNIT_FILE_PATH}" ]; then
+    metric_args+=(--junit "${JUNIT_FILE_PATH}")
+  fi
+  run_sarif_converter --emit-ci-result .agents/artifacts/ci_gate_result.json "${metric_args[@]}"
+  if [ "${#metric_args[@]}" -gt 0 ] && [ ! -s ".agents/artifacts/sarif-summary.md" ]; then
+    run_sarif_converter --metrics-md .agents/artifacts/metrics-summary.md "${metric_args[@]}" || true
+  fi
 
   {
     printf '### QA-11X Verification Gate (%s / %s)\n\n' "${EFFECTIVE_TIER}" "${PROVIDER}"
@@ -604,6 +746,9 @@ write_gate_verdict() {
     printf '| Verdict | **%s** |\n\n' "${verdict}"
     if [ -s ".agents/artifacts/sarif-summary.md" ]; then
       cat .agents/artifacts/sarif-summary.md
+      printf '\n'
+    elif [ -s ".agents/artifacts/metrics-summary.md" ]; then
+      cat .agents/artifacts/metrics-summary.md
       printf '\n'
     fi
     printf '_Protected by [QA-11X](https://github.com/tecno-consultores/qa-11x) (Verification-Only Rule Zero Docker)_\n'
@@ -654,12 +799,16 @@ main() {
   BLAST_PLAN_TIER="pr-targeted"
   SAVINGS_PCT="50"
   GRAPH_STATUS="SKIPPED"
+  BLAST_TARGETS=()
+  COVERAGE_FILE_PATH=""
+  JUNIT_FILE_PATH=""
 
   trap write_gate_verdict EXIT
 
   local changed_file="${GATE_TMP_DIR}/qa11x-pr-changed.txt"
   resolve_provider_diff "${PROVIDER}" "${NORM_EVENT}" "${changed_file}"
   compute_blast_plan "${NORM_EVENT}" "${changed_file}" "${GATE_TMP_DIR}"
+  discover_metrics_paths
 
   printf '[QA-11X | Provider: %s | Tier: %s | Path: %s]\n' "${PROVIDER}" "${EFFECTIVE_TIER}" "${BLAST_PLAN_TIER}"
 
@@ -682,6 +831,7 @@ main() {
     else
       run_sarif_audit_gate "${pnpm_cache_dir}"
       run_lint_gate
+      run_blast_selected_tests
     fi
   fi
 

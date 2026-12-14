@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0",
+  "manifest_sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "certified_at": "2026-12-14T12:00:00Z",
+  "images": [
+    {
+      "id": "bash-qa",
+      "group": "qa-11x",
+      "repo": "sinfallas/base-bash-qa",
+      "tag": "latest",
+      "digest": "sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "certified": true
+    },
+    {
+      "id": "node-ionic-26",
+      "group": "qa-11x",
+      "repo": "sinfallas/base-node-ionic",
+      "tag": "26",
+      "digest": "sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "certified": true
+    },
+    {
+      "id": "python-uv-3.15",
+      "group": "qa-11x",
+      "repo": "sinfallas/base-python-uv",
+      "tag": "3.15",
+      "digest": "sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "certified": true
+    },
+    {
+      "id": "remote-graphify",
+      "group": "qa-11x",
+      "repo": "sinfallas/remote-graphify",
+      "tag": "latest",
+      "digest": "sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "certified": true
+    }
+  ]
+}

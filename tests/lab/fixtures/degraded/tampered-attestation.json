@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-14T12:00:00Z",
+  "git_head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "git_tree_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "worktree_clean": true,
+  "manifest_sha256": null,
+  "verdict": "APTO PARA MERGE",
+  "risk_level": "BAJO",
+  "changed_files": [],
+  "ast_dependents": [],
+  "qa_evidence_stages": [],
+  "release_gate": {
+    "decision": "GO",
+    "scope": "smoke"
+  },
+  "diff_coverage": {
+    "status": "PASS",
+    "line_coverage_pct": 100.0,
+    "branch_coverage_pct": 100.0
+  },
+  "breaker_health": {
+    "blocked": false,
+    "max_streak": 0,
+    "total_oscillations": 0
+  },
+  "blocking_reasons": [],
+  "attestation_sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+}

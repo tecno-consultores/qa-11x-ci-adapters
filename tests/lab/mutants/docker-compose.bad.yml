@@ -1,0 +1,7 @@
+services:
+  bad-runner:
+    image: sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653
+    restart: always
+    ipc: host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

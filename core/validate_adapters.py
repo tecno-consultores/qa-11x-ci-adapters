@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
-"""Static security, schema, and Verification-Only auditor for QA-11X CI adapters (stdlib only)."""
+"""Static security, zizmor-style CI, schema, and Verification-Only auditor (stdlib only)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,24 @@ import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+
+from core._adapter_rules import (
+    check_action_ref_pinning,
+    check_checkout_persist_credentials,
+    check_ci_shell_escape,
+    check_pull_request_target,
+)
+from core._docker_rules import check_docker_hardening
+from core._fleet_parity import check_fleet_lock_parity, load_fleet_lock
+from core._sarif_security import SarifValidationError
+from core._yaml_flow import (
+    BLOCK_SCALAR_RE,
+    SCRIPT_KEY_RE,
+    AuditFinding,
+    check_inline_flow_duplicate_keys,
+)
 
 ADAPTER_GLOBS: tuple[str, ...] = (
     "templates/**/*.yml",
@@ -23,12 +41,12 @@ ADAPTER_GLOBS: tuple[str, ...] = (
     "forgejo/**/*.yaml",
     ".github/workflows/**/*.yml",
     ".github/workflows/**/*.yaml",
+    "docker-compose.qa.yml",
 )
 
 KEY_LINE_RE = re.compile(
     r"^(?P<indent> *)(?P<dash>- )?(?P<key>[A-Za-z0-9_.-]+)[ \t]*:(?P<rest>.*)$"
 )
-BLOCK_SCALAR_RE = re.compile(r"^[ \t]*[|>][+-]?[0-9]*[ \t]*(?:#.*)?$")
 TIMEOUT_RE = re.compile(
     r"^\s*(?:-\s*)?(?:timeout|timeoutInMinutes|max-time|timeout-minutes)\s*:",
     re.MULTILINE,
@@ -52,22 +70,32 @@ WRITE_PERMISSION_RE = re.compile(
     r"^\s*(?:contents|packages|deployments|actions|id-token|security-events)\s*:\s*write\b|"
     r"^\s*permissions\s*:\s*write-all\b"
 )
-SCRIPT_KEY_RE = re.compile(r"^(?P<indent> *)(?P<dash>- )?(?:run|script|bash|pwsh)\s*:(?P<rest>.*)$")
 UNSAFE_EXPR_RE = re.compile(
     r"\$\{\{(?!\s*(?:runner\.|matrix\.|strategy\.))[^}]+\}\}|"
     r"\$\[\[\s*inputs\.[^\]]+\]\]|"
     r"\$\(\s*(?:System\.PullRequest|Build\.SourceBranchName|Build\.SourceVersionMessage)[^)]*\)"
 )
 
-
-@dataclass(frozen=True)
-class AuditFinding:
-    """Single static violation detected in a CI adapter or workflow YAML file."""
-
-    file: str
-    line: int
-    rule_id: str
-    message: str
+__all__ = [
+    "ADAPTER_GLOBS",
+    "AuditFinding",
+    "audit_file",
+    "check_action_ref_pinning",
+    "check_checkout_persist_credentials",
+    "check_ci_shell_escape",
+    "check_docker_hardening",
+    "check_duplicate_yaml_keys",
+    "check_fleet_lock_parity",
+    "check_forbidden_commands",
+    "check_inline_flow_duplicate_keys",
+    "check_pinned_images",
+    "check_pull_request_target",
+    "check_template_injection",
+    "check_timeout_present",
+    "discover_adapter_files",
+    "load_fleet_lock",
+    "main",
+]
 
 
 @dataclass
@@ -76,8 +104,20 @@ class _YamlFrame:
     keys: set[str]
 
 
+@dataclass
+class _YamlScanState:
+    stack: list[_YamlFrame]
+    block_indent: int | None = None
+
+
+def _should_pop_frame(frame: _YamlFrame, indent: int, is_list_item: bool) -> bool:
+    if frame.indent > indent:
+        return True
+    return is_list_item and frame.indent == indent
+
+
 def _pop_frames(stack: list[_YamlFrame], indent: int, is_list_item: bool) -> _YamlFrame:
-    while stack and (stack[-1].indent > indent or (is_list_item and stack[-1].indent == indent)):
+    while stack and _should_pop_frame(stack[-1], indent, is_list_item):
         stack.pop()
     if not stack or stack[-1].indent < indent:
         stack.append(_YamlFrame(indent=indent, keys=set()))
@@ -88,12 +128,6 @@ def _effective_key_indent(match: re.Match[str]) -> tuple[int, bool]:
     base_indent = len(match.group("indent"))
     is_list_item = match.group("dash") is not None
     return (base_indent + 2 if is_list_item else base_indent), is_list_item
-
-
-@dataclass
-class _YamlScanState:
-    stack: list[_YamlFrame]
-    block_indent: int | None = None
 
 
 def _process_yaml_key_line(
@@ -116,15 +150,22 @@ def _process_yaml_key_line(
     return finding
 
 
+def _in_active_block(raw: str, state: _YamlScanState) -> bool:
+    if state.block_indent is None:
+        return False
+    indent = len(raw) - len(raw.lstrip(" "))
+    if indent > state.block_indent:
+        return True
+    state.block_indent = None
+    return False
+
+
 def _should_skip_yaml_line(raw: str, state: _YamlScanState) -> bool:
     stripped = raw.strip()
     if not stripped or stripped.startswith("#"):
         return True
-    indent = len(raw) - len(raw.lstrip(" "))
-    if state.block_indent is not None:
-        if indent > state.block_indent:
-            return True
-        state.block_indent = None
+    if _in_active_block(raw, state):
+        return True
     if stripped in ("---", "..."):
         state.stack.clear()
         return True
@@ -132,7 +173,7 @@ def _should_skip_yaml_line(raw: str, state: _YamlScanState) -> bool:
 
 
 def check_duplicate_yaml_keys(file_label: str, lines: Sequence[str]) -> list[AuditFinding]:
-    """Detect duplicate mapping keys per YAML indentation scope while ignoring block scalars."""
+    """Detect duplicate mapping keys in both block and inline YAML flow mappings."""
     findings: list[AuditFinding] = []
     state = _YamlScanState(stack=[])
     for lineno, raw in enumerate(lines, start=1):
@@ -141,12 +182,18 @@ def check_duplicate_yaml_keys(file_label: str, lines: Sequence[str]) -> list[Aud
         hit = _process_yaml_key_line(file_label, lineno, raw, state)
         if hit is not None:
             findings.append(hit)
+    findings.extend(check_inline_flow_duplicate_keys(file_label, lines))
     return findings
+
+
+def _is_compose_manifest(file_label: str, text: str) -> bool:
+    name = Path(file_label).name
+    return name.startswith("docker-compose") and "\nservices:" in f"\n{text}"
 
 
 def check_timeout_present(file_label: str, text: str) -> list[AuditFinding]:
     """Verify every CI template or workflow declares an explicit execution timeout."""
-    if TIMEOUT_RE.search(text):
+    if _is_compose_manifest(file_label, text) or TIMEOUT_RE.search(text):
         return []
     return [
         AuditFinding(
@@ -158,25 +205,34 @@ def check_timeout_present(file_label: str, text: str) -> list[AuditFinding]:
     ]
 
 
-def _is_dynamic_ref(ref: str) -> bool:
-    return any(tok in ref for tok in ("$", "{", "}", "[", "]"))
-
-
 def _is_unpinned_concrete_ref(ref: str) -> bool:
-    if _is_dynamic_ref(ref) or ref.startswith(("http://", "https://")):
+    if any(tok in ref for tok in ("$", "{", "}", "[", "]")):
+        return False
+    if ref.startswith(("http://", "https://")):
         return False
     return PINNED_DIGEST_RE.search(ref) is None
 
 
+def _is_tagged_image_path(candidate: str) -> bool:
+    return "/" in candidate and (":" in candidate or "@sha256:" in candidate)
+
+
+def _extract_field_image_ref(raw: str) -> str | None:
+    field_match = IMAGE_FIELD_RE.match(raw)
+    if not field_match:
+        return None
+    key_name = raw.lstrip().removeprefix("-").lstrip().split(":", 1)[0].strip()
+    candidate = field_match.group("ref").rstrip(",;")
+    if key_name == "image" or _is_tagged_image_path(candidate):
+        return candidate
+    return None
+
+
 def _extract_image_refs(raw: str) -> list[str]:
     refs: list[str] = []
-    field_match = IMAGE_FIELD_RE.match(raw)
-    if field_match:
-        key_name = raw.lstrip().removeprefix("-").lstrip().split(":", 1)[0].strip()
-        candidate = field_match.group("ref").rstrip(",;")
-        is_tagged_path = "/" in candidate and (":" in candidate or "@sha256:" in candidate)
-        if key_name == "image" or is_tagged_path:
-            refs.append(candidate)
+    field_ref = _extract_field_image_ref(raw)
+    if field_ref is not None:
+        refs.append(field_ref)
     for match in KNOWN_REGISTRY_RE.finditer(raw):
         ref = match.group("ref").rstrip(",;\"'")
         if ref not in refs:
@@ -203,31 +259,35 @@ def check_pinned_images(file_label: str, lines: Sequence[str]) -> list[AuditFind
     return findings
 
 
+def _check_forbidden_line(file_label: str, lineno: int, raw: str) -> list[AuditFinding]:
+    hits: list[AuditFinding] = []
+    if NPM_NPX_RE.search(raw):
+        hits.append(
+            AuditFinding(
+                file=file_label,
+                line=lineno,
+                rule_id="ADAPTER-NPM-FORBIDDEN",
+                message="Forbidden npm/npx invocation; use pnpm / pnpm dlx exclusively.",
+            )
+        )
+    if FORBIDDEN_MUTATION_RE.search(raw) or WRITE_PERMISSION_RE.search(raw):
+        hits.append(
+            AuditFinding(
+                file=file_label,
+                line=lineno,
+                rule_id="ADAPTER-VERIFY-ONLY",
+                message="Verification-Only violation: deploy, publish, push, or write permission detected.",
+            )
+        )
+    return hits
+
+
 def check_forbidden_commands(file_label: str, lines: Sequence[str]) -> list[AuditFinding]:
     """Enforce Verification-Only policy and pnpm-only rule inside adapters."""
     findings: list[AuditFinding] = []
     for lineno, raw in enumerate(lines, start=1):
-        stripped = raw.lstrip()
-        if stripped.startswith("#"):
-            continue
-        if NPM_NPX_RE.search(raw):
-            findings.append(
-                AuditFinding(
-                    file=file_label,
-                    line=lineno,
-                    rule_id="ADAPTER-NPM-FORBIDDEN",
-                    message="Forbidden npm/npx invocation; use pnpm / pnpm dlx exclusively.",
-                )
-            )
-        if FORBIDDEN_MUTATION_RE.search(raw) or WRITE_PERMISSION_RE.search(raw):
-            findings.append(
-                AuditFinding(
-                    file=file_label,
-                    line=lineno,
-                    rule_id="ADAPTER-VERIFY-ONLY",
-                    message="Verification-Only violation: deploy, publish, push, or write permission detected.",
-                )
-            )
+        if not raw.lstrip().startswith("#"):
+            findings.extend(_check_forbidden_line(file_label, lineno, raw))
     return findings
 
 
@@ -244,10 +304,6 @@ def _scan_script_line(file_label: str, lineno: int, content: str) -> AuditFindin
     return None
 
 
-def _in_script_block(indent: int, script_indent: int, stripped: str) -> bool:
-    return indent > script_indent or (indent == script_indent and stripped.startswith("- "))
-
-
 def _check_script_header(
     file_label: str, lineno: int, raw: str
 ) -> tuple[int | None, AuditFinding | None]:
@@ -261,12 +317,19 @@ def _check_script_header(
     return None, _scan_script_line(file_label, lineno, rest)
 
 
+def _in_script_block(raw: str, script_indent: int | None) -> bool:
+    if script_indent is None:
+        return False
+    indent = len(raw) - len(raw.lstrip(" "))
+    if indent > script_indent:
+        return True
+    return indent == script_indent and raw.lstrip().startswith("- ")
+
+
 def _step_script_block(
     file_label: str, lineno: int, raw: str, script_indent: int | None
 ) -> tuple[int | None, AuditFinding | None]:
-    stripped = raw.strip()
-    indent = len(raw) - len(raw.lstrip(" "))
-    if script_indent is not None and _in_script_block(indent, script_indent, stripped):
+    if _in_script_block(raw, script_indent):
         return script_indent, _scan_script_line(file_label, lineno, raw)
     return _check_script_header(file_label, lineno, raw)
 
@@ -285,7 +348,7 @@ def check_template_injection(file_label: str, lines: Sequence[str]) -> list[Audi
 
 
 def audit_file(path: Path, root: Path | None = None) -> list[AuditFinding]:
-    """Run all static CI adapter checks against a single YAML file."""
+    """Run all static CI adapter, zizmor, and Docker hardening checks on one YAML file."""
     if path.is_symlink() or not path.is_file():
         return [
             AuditFinding(
@@ -304,25 +367,34 @@ def audit_file(path: Path, root: Path | None = None) -> list[AuditFinding]:
     findings.extend(check_pinned_images(label, lines))
     findings.extend(check_forbidden_commands(label, lines))
     findings.extend(check_template_injection(label, lines))
+    findings.extend(check_action_ref_pinning(label, lines))
+    findings.extend(check_pull_request_target(label, lines))
+    findings.extend(check_checkout_persist_credentials(label, lines))
+    findings.extend(check_ci_shell_escape(label, lines))
+    findings.extend(check_docker_hardening(label, lines))
     return findings
 
 
 def discover_adapter_files(root: Path) -> list[Path]:
-    """Find all CI adapter and workflow YAML files under the repository root."""
+    """Find all CI adapter, workflow, and Compose YAML files under the repository root."""
     discovered: list[Path] = []
     for pattern in ADAPTER_GLOBS:
         discovered.extend(sorted(root.glob(pattern)))
     return sorted(set(discovered))
 
 
+def _format_json_findings(findings: Sequence[AuditFinding]) -> str:
+    payload = {
+        "status": "FAIL" if findings else "PASS",
+        "count": len(findings),
+        "findings": [asdict(item) for item in findings],
+    }
+    return json.dumps(payload, indent=2) + "\n"
+
+
 def _format_findings(findings: Sequence[AuditFinding], output_format: str) -> str:
     if output_format == "json":
-        payload = {
-            "status": "FAIL" if findings else "PASS",
-            "count": len(findings),
-            "findings": [asdict(item) for item in findings],
-        }
-        return json.dumps(payload, indent=2) + "\n"
+        return _format_json_findings(findings)
     if not findings:
         return "✔ [validate_adapters] All CI adapters passed Verification-Only & security checks (0 findings).\n"
     rows = [f"{item.file}:{item.line} [{item.rule_id}] {item.message}" for item in findings]
@@ -331,34 +403,53 @@ def _format_findings(findings: Sequence[AuditFinding], output_format: str) -> st
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Audit QA-11X CI adapters for security, schema integrity, and Verification-Only compliance."
+        description="Audit QA-11X CI adapters for zizmor security, schema, and Verification-Only."
     )
     parser.add_argument("--root", default=".", help="Repository root directory to scan.")
     parser.add_argument(
-        "--format",
-        choices=("text", "json"),
-        default="text",
-        help="Output format (text or json).",
+        "--format", choices=("text", "json"), default="text", help="Output format (text or json)."
+    )
+    parser.add_argument(
+        "--fleet-lock", help="Optional offline fleet.lock.json (v1.0) for digest parity check."
     )
     parser.add_argument("files", nargs="*", help="Optional explicit adapter YAML paths to audit.")
     return parser
+
+
+def _run_fleet_parity(root: Path, fleet_lock: str, targets: list[Path]) -> list[AuditFinding]:
+    runner = root / "core" / "qa-11x-ci-runner.sh"
+    parity_files = [*targets, runner] if runner.is_file() else list(targets)
+    return check_fleet_lock_parity(root, Path(fleet_lock), parity_files)
+
+
+def _audit_targets(root: Path, targets: list[Path], fleet_lock: str | None) -> list[AuditFinding]:
+    findings: list[AuditFinding] = []
+    for target in targets:
+        findings.extend(audit_file(target, root=root))
+    if fleet_lock:
+        findings.extend(_run_fleet_parity(root, fleet_lock, targets))
+    return findings
+
+
+def _resolve_targets(root: Path, explicit: Sequence[str]) -> list[Path]:
+    if explicit:
+        return [Path(item).resolve() for item in explicit]
+    return discover_adapter_files(root)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint returning 0 if all adapters pass, 1 otherwise."""
     args = _build_parser().parse_args(argv)
     root = Path(args.root).resolve()
-    targets = (
-        [Path(item).resolve() for item in args.files]
-        if args.files
-        else discover_adapter_files(root)
-    )
+    targets = _resolve_targets(root, args.files)
     if not targets:
         sys.stderr.write(f"ERROR: No CI adapter YAML files found under '{root}'.\n")
         return 1
-    findings: list[AuditFinding] = []
-    for target in targets:
-        findings.extend(audit_file(target, root=root))
+    try:
+        findings = _audit_targets(root, targets, args.fleet_lock)
+    except (SarifValidationError, OSError) as exc:
+        sys.stderr.write(f"ERROR: {exc}\n")
+        return 1
     sys.stdout.write(_format_findings(findings, args.format))
     return 1 if findings else 0
 

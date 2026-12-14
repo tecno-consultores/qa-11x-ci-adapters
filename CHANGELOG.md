@@ -12,8 +12,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Zero-New-OCI-Image Runner Distribution (Milestone 1 · `v0.2.0`):**
+  - Updated `azure-pipelines/qa-11x-gate.yml` with explicit `checkout: qa11xAdapters` (`fetchDepth: 1`, `persistCredentials: false`, `path: _qa11x_adapters`), native `CodeAnalysisLogs` SARIF build artifact publishing, parameterized `pool` (removing floating `ubuntu-latest`), and `PublishTestResults@2` / `PublishCodeCoverageResults@2`.
+  - Updated `templates/qa-11x-gate/template.yml` and `bitbucket/qa-11x-gate.yml` to resolve `core/qa-11x-ci-runner.sh` via vendored `runner_path` (+ optional 64-hex `runner_sha256`) or fail-closed SHA-40 `git checkout --detach` inside digest-pinned `sinfallas/base-bash-qa@sha256:...`, plus GitLab `artifacts: reports:` (`coverage_report` Cobertura + `junit`).
+  - Preserved Forgejo/Gitea `${{ github.action_path }}/../../core/qa-11x-ci-runner.sh` distribution with `offline` and `emit-annotations` inputs.
+- **Hardened Verification Core & `ci_gate_result.json` `1.0.0` (Milestones 1–2 · `v0.2.0–v0.3.0`):**
+  - Hardened `core/qa-11x-ci-runner.sh` (`100755` `QA-GIT-MODE-01`): strict runtime `@sha256:<64-hex>` image digest guard, default `@sinfallas/mcp-qa-11x@3.20.1` with strict `QA_OFFLINE=1` mode (`0` online `pnpm dlx`), execution of `select_tests_by_blast_radius.py` targeted test suites, and Python 3.15 stdlib `json.dumps` serialization of `.agents/artifacts/ci_gate_result.json` (`schema_version: "1.0.0"`, zero raw `printf` JSON).
+  - Modularized `core/sarif_to_ci.py` (`core/_version.py`, `core/_sarif_security.py`, `core/_sarif_parser.py`, `core/_coverage_reports.py`, `core/_sarif_renderers.py`; pure Python 3.15 stdlib, `dependencies = []`, Radon CC & MI Grade A, `mypy --strict`) implementing unified 4-level SARIF `R6` precedence (`INFO -> LOW`, guarded finite floats, ignoring `status: "rejected"`), `partialFingerprints` preservation, dynamic `ADAPTERS_VERSION` (eliminating `"0.1.0"`), multi-SARIF deduplication + OpenVEX `not_affected` filtering, `SEC-06` forbidden source-region rejection, `R1` read-only `pr_verdict_attestation.json` verification (`manifest_sha256: string | null`) + fallback SHA-256, escaped native CI annotations (`::error`/`::warning`, `##vso[task.logissue]`), and anti-XXE Cobertura/LCOV/JUnit parsers.
+  - Extended `core/validate_adapters.py` (`core/_yaml_flow.py`, `core/_adapter_rules.py`, `core/_docker_rules.py`, `core/_fleet_parity.py`) with `zizmor`-inspired static CI rules (`SEC-CI-ACTION-REF`, `SEC-CI-PR-TARGET-01`, `SEC-CI-ARTIPACKED-01`, `QA-CI-ESCAPE-01`, `QA-DOCKER-LOOP-01`), inline YAML flow-mapping duplicate-key detection, and offline `fleet.lock.json` (`schema_version: "1.0"`) digest parity checks.
+- **Embedded Offline Lab, Mutation Gate & Enterprise Governance:**
+  - Built embedded offline laboratory under `tests/lab/{fixtures/{virgin,nominal,degraded},mutants,verify_lab.py,verify_providers.bats}` wired via `make qa-lab` (`< 60s`, `--network none`, Zero-Footprint).
+  - Added offline `make qa-mutation` (`mutmut >= 80%` MSI on `core/`) and strict Radon CC/MI Grade A checks in `Makefile`.
+  - Authored `APPROVED` EARS specification ([`docs/specs/features/v020-runner-and-provider-docs.spec.md`](docs/specs/features/v020-runner-and-provider-docs.spec.md)), upgraded `.qa-11x.json` to `tier: "enterprise"` (`enabled` enum + `ROADMAP.md: "enabled"`), published FINOS CALM `1.2` model ([`architecture/qa-11x-ci-adapters.calm.json`](architecture/qa-11x-ci-adapters.calm.json)), added [`SECURITY.es.md`](SECURITY.es.md) and bilingual per-provider consumption guides ([`docs/consumption.md`](docs/consumption.md) / [`docs/consumption.es.md`](docs/consumption.es.md)), fixed `4` stale `sinfallas/qa-11x-*` links → `tecno-consultores/*`, and synchronized the unified `10`-repo Ecosystem block.
+  - Graduated Milestones 1 (`v0.2.0`) and 2 (`v0.3.0`) out of Pattern A Living `ROADMAP.{md,es.md}`.
 - Bilingual community governance files ([`CONTRIBUTING.md`](CONTRIBUTING.md) / [`CONTRIBUTING.es.md`](CONTRIBUTING.es.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) / [`CODE_OF_CONDUCT.es.md`](CODE_OF_CONDUCT.es.md)).
-- Bilingual Living Roadmap ([`ROADMAP.md`](ROADMAP.md) / [`ROADMAP.es.md`](ROADMAP.es.md)) defining planned Verification-Only milestones (`v0.2.0` through `v1.0.0`).
+- Bilingual Living Roadmap ([`ROADMAP.md`](ROADMAP.md) / [`ROADMAP.es.md`](ROADMAP.es.md)) tracking Milestone 3 (`v1.0.0`).
 
 ## [0.1.0] - 2026-12-13
 

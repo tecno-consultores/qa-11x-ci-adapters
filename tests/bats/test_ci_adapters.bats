@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+# Multi-provider Bash & rootless kcov suite (REQ-001, REQ-002, REQ-004, REQ-007).
 
 setup() {
   load '/opt/bats-libs/bats-support/load.bash'
@@ -11,12 +12,17 @@ setup() {
   WORK_REPO="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${FAKE_BIN}" "${WORK_REPO}"
 
+  PINNED_PY="sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653"
+  PINNED_NODE="sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9"
+  PINNED_GRAPHIFY="sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
+
   # Clean CI provider environment variables to guarantee deterministic isolation
   unset GITLAB_CI TF_BUILD BITBUCKET_BUILD_NUMBER FORGEJO_ACTIONS GITEA_ACTIONS GITHUB_ACTIONS
   unset CI_PIPELINE_SOURCE CI_MERGE_REQUEST_DIFF_BASE_SHA CI_COMMIT_BEFORE_SHA CI_COMMIT_SHA
   unset BUILD_REASON SYSTEM_PULLREQUEST_TARGETBRANCH BITBUCKET_PR_DESTINATION_BRANCH
   unset GITHUB_EVENT_NAME GITHUB_BASE_REF GITHUB_OUTPUT GITHUB_STEP_SUMMARY PR_BASE_SHA PR_HEAD_SHA
   unset QA_TIER QA_LANG QA_BASE_REF QA_WORKING_DIRECTORY QA_EXPORT_FORMAT QA_EVENT_NAME QA_OFFLINE
+  unset QA_EMIT_ANNOTATIONS QA_COVERAGE_FILE QA_JUNIT_FILE QA_OPENVEX_FILE
   unset INPUT_TIER INPUT_LANG INPUT_BASE_REF INPUT_WORKDIR
 
   # Mock docker executes real container Python/shell payloads locally inside qa-bash container
@@ -34,6 +40,7 @@ while [ "${i}" -lt "${#args[@]}" ]; do
     i=$((i + 1))
     spec="${args[${i}]}"
     case "${spec}" in
+      *:/qa-core/core:ro|*:/qa-core/core) QA_CORE_HOST="${spec%%:/qa-core/core*}" ;;
       *:/qa-core:ro|*:/qa-core) QA_CORE_HOST="${spec%%:/qa-core*}" ;;
       *:/app:ro|*:/app) APP_HOST="${spec%%:/app*}" ;;
       *:/ci-tmp:ro|*:/ci-tmp) CI_TMP_HOST="${spec%%:/ci-tmp*}" ;;
@@ -53,6 +60,9 @@ fi
 remapped=()
 for tok in "${cmd[@]}"; do
   case "${tok}" in
+    /qa-core/core | /qa-core/core/*)
+      [ -n "${QA_CORE_HOST}" ] && tok="${QA_CORE_HOST}${tok#/qa-core/core}"
+      ;;
     /qa-core | /qa-core/*)
       [ -n "${QA_CORE_HOST}" ] && tok="${QA_CORE_HOST}${tok#/qa-core}"
       ;;
@@ -70,6 +80,9 @@ case "${remapped[0]}" in
   python3)
     if [ "${MOCK_PY_FAIL:-0}" = "1" ]; then
       exit 1
+    fi
+    if [ -n "${QA_CORE_HOST}" ]; then
+      PYTHONPATH="$(dirname "${QA_CORE_HOST}")" exec /usr/bin/python3 "${remapped[@]:1}"
     fi
     exec /usr/bin/python3 "${remapped[@]:1}"
     ;;
@@ -147,7 +160,7 @@ EOF
       "tool": {
         "driver": {
           "name": "QA-11X Audit",
-          "version": "3.20.0",
+          "version": "3.20.1",
           "rules": [
             {
               "id": "SEC-CI-INJECT-01",
@@ -192,7 +205,7 @@ init_git_repo() {
   git -C "${dir}" commit -m "chore: init" >/dev/null 2>&1
 }
 
-@test "QA-GIT-MODE-01: core/qa-11x-ci-runner.sh tiene permiso +x en disco y modo 100755 en Git" {
+@test "REQ-002 / QA-GIT-MODE-01: core/qa-11x-ci-runner.sh tiene permiso +x en disco y modo 100755 en Git" {
   [ -x "${RUNNER}" ]
   if git -C "${REPO_ROOT}" ls-files --error-unmatch core/qa-11x-ci-runner.sh >/dev/null 2>&1; then
     run git -C "${REPO_ROOT}" ls-files --stage core/qa-11x-ci-runner.sh
@@ -201,7 +214,7 @@ init_git_repo() {
   fi
 }
 
-@test "CLI: --help responde 0 y rechaza flags, tier, lang, export-format, base-ref, workdir e imagen invalidos" {
+@test "REQ-002 CLI: --help responde 0 y rechaza flags, tier, lang, export-format, base-ref, workdir e imagen sin @sha256" {
   run bash "${RUNNER}" --help
   assert_success
   assert_output --partial "Usage: qa-11x-ci-runner.sh"
@@ -235,12 +248,16 @@ init_git_repo() {
   assert_failure 1
   assert_output --partial "Invalid working-directory"
 
-  run bash "${RUNNER}" --python-image "BAD!IMAGE"
+  run bash "${RUNNER}" --python-image "sinfallas/base-python-uv:3.15"
+  assert_failure 1
+  assert_output --partial "@sha256:"
+
+  run bash "${RUNNER}" --node-image "BAD!IMAGE"
   assert_failure 1
   assert_output --partial "Invalid Docker image"
 }
 
-@test "GitLab CI: fast-path docs-only ejecuta sync_governance y verify_docs_invariants con verdict=PASS" {
+@test "REQ-001 / REQ-002 GitLab CI: docs-only ejecuta sync_governance y emite ci_gate_result.json 1.0.0" {
   init_git_repo "${WORK_REPO}"
   local base_sha
   base_sha="$(git -C "${WORK_REPO}" rev-parse HEAD)"
@@ -264,52 +281,56 @@ init_git_repo() {
   assert_output --partial "governance ok"
   assert_output --partial "docs ok"
 
-  run cat "${WORK_REPO}/.agents/artifacts/ci_gate_result.json"
+  run /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema_version"]=="1.0.0" and d["provider"]=="gitlab" and d["blast_plan_tier"]=="docs-only" and d["estimated_savings_pct"]==85 and d["verdict"]=="PASS"; print("JSON_100_OK")' \
+    "${WORK_REPO}/.agents/artifacts/ci_gate_result.json"
   assert_success
-  assert_output --partial '"provider": "gitlab"'
-  assert_output --partial '"blast_plan_tier": "docs-only"'
-  assert_output --partial '"estimated_savings_pct": 85'
-  assert_output --partial '"verdict": "PASS"'
+  assert_output --partial "JSON_100_OK"
 }
 
-@test "GitLab CI: pr-targeted emite gl-sast-report.json y gl-code-quality-report.json reales desde SARIF" {
+@test "REQ-002 / REQ-004 GitLab CI: pr-targeted emite SAST, Code Quality, cobertura y JUnit reales" {
   init_git_repo "${WORK_REPO}"
   local before_sha
   before_sha="$(git -C "${WORK_REPO}" rev-parse HEAD)"
 
-  mkdir -p "${WORK_REPO}/src" "${WORK_REPO}/mcp-server/dist"
+  mkdir -p "${WORK_REPO}/src" "${WORK_REPO}/mcp-server/dist" "${WORK_REPO}/.agents/.cache/coverage"
   printf 'print("hi")\n' >"${WORK_REPO}/src/app.py"
   printf '// stub\n' >"${WORK_REPO}/mcp-server/dist/index.js"
   printf 'qa-lint:\n\t@echo "qa-lint passed"\n' >"${WORK_REPO}/Makefile"
+  printf '<coverage lines-valid="50" lines-covered="49" branches-valid="20" branches-covered="19"/>\n' >"${WORK_REPO}/.agents/.cache/coverage/cobertura.xml"
+  printf '<testsuite tests="12" failures="0" errors="0" skipped="0"/>\n' >"${WORK_REPO}/.agents/.cache/coverage/junit.xml"
+  printf '{"statements":[]}\n' >"${WORK_REPO}/policy.openvex.json"
   git -C "${WORK_REPO}" add src/app.py Makefile
   git -C "${WORK_REPO}" commit -m "feat: add app" >/dev/null 2>&1
 
   run env PATH="${FAKE_BIN}:${PATH}" \
     GITLAB_CI=true CI_COMMIT_BEFORE_SHA="${before_sha}" \
     MOCK_SARIF_FIXTURE="${SARIF_FIXTURE}" \
-    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --export-format auto"
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --export-format auto --openvex-file policy.openvex.json"
   assert_success
   assert_output --partial "qa-lint passed"
 
   [ -s "${WORK_REPO}/.agents/artifacts/gl-sast-report.json" ]
   [ -s "${WORK_REPO}/.agents/artifacts/gl-code-quality-report.json" ]
 
-  run /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["version"]=="15.0.7" and d["vulnerabilities"][0]["severity"]=="Critical"; q=json.load(open(sys.argv[2])); assert q[0]["severity"]=="blocker" and len(q[0]["fingerprint"])==64; print("GL_OK")' \
+  run /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["version"]=="15.0.7" and d["vulnerabilities"][0]["severity"]=="Critical"; q=json.load(open(sys.argv[2])); assert q[0]["severity"]=="blocker" and len(q[0]["fingerprint"])==64; g=json.load(open(sys.argv[3])); assert g["schema_version"]=="1.0.0" and g["coverage"]["line_pct"]==98.0 and g["tests"]["total"]==12; print("GL_OK")' \
     "${WORK_REPO}/.agents/artifacts/gl-sast-report.json" \
-    "${WORK_REPO}/.agents/artifacts/gl-code-quality-report.json"
+    "${WORK_REPO}/.agents/artifacts/gl-code-quality-report.json" \
+    "${WORK_REPO}/.agents/artifacts/ci_gate_result.json"
   assert_success
   assert_output --partial "GL_OK"
 
-  # Scheduled GitLab pipeline => nightly-full
+  # Scheduled GitLab pipeline => nightly-full + explicit --coverage-file / --junit-file + standalone metrics-summary.md
   run env PATH="${FAKE_BIN}:${PATH}" \
     GITLAB_CI=true CI_PIPELINE_SOURCE=schedule \
     MOCK_SARIF_FIXTURE="${SARIF_FIXTURE}" \
-    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --export-format none"
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --export-format none --coverage-file .agents/.cache/coverage/cobertura.xml --junit-file .agents/.cache/coverage/junit.xml"
   assert_success
   assert_output --partial "Path: nightly-full"
+  run cat "${WORK_REPO}/.agents/artifacts/PR_VERDICT.md"
+  assert_output --partial "Coverage & Test Summary"
 }
 
-@test "Azure DevOps: pr-targeted propaga exit 1 y verdict=FAIL ante fallo de lint (y maneja Schedule/Manual)" {
+@test "REQ-001 / REQ-004 Azure DevOps: propaga exit 1, emite ##vso[task.logissue] y CodeAnalysisLogs SARIF" {
   init_git_repo "${WORK_REPO}"
   git -C "${WORK_REPO}" checkout -b feature/az >/dev/null 2>&1
   mkdir -p "${WORK_REPO}/node_modules/.bin"
@@ -320,16 +341,18 @@ init_git_repo() {
   mkdir -p "${WORK_REPO}/.agents/artifacts"
   cp "${SARIF_FIXTURE}" "${WORK_REPO}/.agents/artifacts/qa-11x-audit.sarif"
 
-  # Also exercise origin/main remote ref resolution for Azure PR target
   git -C "${WORK_REPO}" update-ref refs/remotes/origin/main "$(git -C "${WORK_REPO}" rev-parse main)"
   run env PATH="${FAKE_BIN}:${PATH}" \
     TF_BUILD=True SYSTEM_PULLREQUEST_TARGETBRANCH="refs/heads/main" \
     QA_OFFLINE=1 MOCK_LINT_RC=1 \
     bash -c "cd '${WORK_REPO}' && bash '${RUNNER}'"
   assert_failure 1
+  assert_output --partial "##vso[task.logissue type=error;sourcepath=src/pipeline.yml;"
+  [ -s "${WORK_REPO}/.agents/artifacts/code-analysis-logs/qa-11x-audit.sarif" ]
 
   run cat "${WORK_REPO}/.agents/artifacts/ci_gate_result.json"
   assert_success
+  assert_output --partial '"schema_version": "1.0.0"'
   assert_output --partial '"provider": "azure"'
   assert_output --partial '"verdict": "FAIL"'
   assert_output --partial '"exit_code": 1'
@@ -339,7 +362,6 @@ init_git_repo() {
   assert_output --partial "**FAIL**"
   assert_output --partial "SARIF Findings Summary"
 
-  # Azure Manual & Schedule + make lint target
   printf 'lint:\n\t@echo "make lint ok"\n' >"${WORK_REPO}/Makefile"
   run env PATH="${FAKE_BIN}:${PATH}" TF_BUILD=True BUILD_REASON=Schedule QA_OFFLINE=1 \
     bash -c "cd '${WORK_REPO}' && bash '${RUNNER}'"
@@ -356,7 +378,7 @@ init_git_repo() {
   assert_success
 }
 
-@test "Bitbucket Pipelines: pr-targeted sin node_modules emite verdict=SKIPPED y bb-code-insights.json real" {
+@test "REQ-001 / REQ-002 Bitbucket Pipelines: sin node_modules emite SKIPPED y bb-code-insights.json" {
   init_git_repo "${WORK_REPO}"
   git -C "${WORK_REPO}" checkout -b feature/bb >/dev/null 2>&1
   printf '{"name":"bb-demo","scripts":{"lint":"eslint ."}}\n' >"${WORK_REPO}/package.json"
@@ -383,7 +405,6 @@ init_git_repo() {
   assert_success
   assert_output --partial "BB_OK"
 
-  # Bitbucket push (no PR destination) + starter tier from .qa-11x.json
   printf '{"tier":"starter","lang":"es"}\n' >"${WORK_REPO}/.qa-11x.json"
   run env PATH="${FAKE_BIN}:${PATH}" BITBUCKET_BUILD_NUMBER=43 \
     bash -c "cd '${WORK_REPO}' && bash '${RUNNER}'"
@@ -391,7 +412,7 @@ init_git_repo() {
   assert_output --partial "Tier: starter"
 }
 
-@test "Forgejo / GitHub / Local: AST blast selector, attestation SHA, GITHUB_OUTPUT y enterprise gates" {
+@test "REQ-002 / REQ-004 / REQ-007 Forgejo / GitHub / Local: blast targets, R1 attestation, ::error y enterprise" {
   init_git_repo "${WORK_REPO}"
   local base_sha
   base_sha="$(git -C "${WORK_REPO}" rev-parse HEAD)"
@@ -407,14 +428,29 @@ EOF
   cat >"${WORK_REPO}/.agents/scripts/select_tests_by_blast_radius.py" <<'EOF'
 import pathlib, sys
 out = sys.argv[sys.argv.index("--github-output") + 1]
-pathlib.Path(out).write_text("tier=pr-targeted\nestimated_savings_pct=60\n", encoding="utf-8")
+pathlib.Path(out).write_text(
+    "tier=pr-targeted\n"
+    "estimated_savings_pct=60\n"
+    "run_backend=true\n"
+    "run_frontend=true\n"
+    "run_mobile=true\n"
+    "run_mcp=true\n"
+    "run_ai_offline=true\n"
+    "run_meta_qa=true\n"
+    "validate_calm=true\n"
+    "run_full_regression=true\n",
+    encoding="utf-8",
+)
 EOF
 
   cat >"${WORK_REPO}/.agents/scripts/generate_pr_verdict.py" <<'EOF'
-import json, pathlib
+import hashlib, json, pathlib
 p = pathlib.Path(".agents/artifacts/pr_verdict_attestation.json")
 p.parent.mkdir(parents=True, exist_ok=True)
-p.write_text(json.dumps({"attestation_sha256": "abcdef0123456789abcdef0123456789"}), encoding="utf-8")
+core = {"schema_version": 1, "manifest_sha256": None, "verdict": "APTO PARA MERGE"}
+canon = json.dumps(core, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+core["attestation_sha256"] = hashlib.sha256(canon.encode()).hexdigest()
+p.write_text(json.dumps(core), encoding="utf-8")
 EOF
 
   cat >"${WORK_REPO}/.agents/scripts/validate_calm_architecture.sh" <<'EOF'
@@ -437,15 +473,18 @@ EOF
   : >"${gh_out}"
   : >"${gh_sum}"
 
+  # First run without Makefile => blast selected targets trigger SKIPPED cleanly
   run env PATH="${FAKE_BIN}:${PATH}" \
     FORGEJO_ACTIONS=true GITHUB_EVENT_NAME=pull_request_target \
     PR_BASE_SHA="${base_sha}" PR_HEAD_SHA="${head_sha}" \
     GITHUB_OUTPUT="${gh_out}" GITHUB_STEP_SUMMARY="${gh_sum}" \
     MOCK_PNPM_DLX_OK=0 MOCK_SARIF_FIXTURE="${SARIF_FIXTURE}" \
-    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --tier enterprise --python-image py:test --node-image node:test --graphify-image graph:test --event pull_request_target"
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --tier enterprise --python-image '${PINNED_PY}' --node-image '${PINNED_NODE}' --graphify-image '${PINNED_GRAPHIFY}' --event pull_request_target"
   assert_success
   assert_output --partial "calm script ok"
   assert_output --partial "certify script ok"
+  assert_output --partial "::error file=src/pipeline.yml,line=14"
+  assert_output --partial "Selected blast targets"
 
   run cat "${gh_out}"
   assert_success
@@ -453,17 +492,20 @@ EOF
   assert_output --partial "tier=enterprise"
   assert_output --partial "estimated-savings-pct=60"
   assert_output --partial "graph=PASS"
-  assert_output --partial "verdict-sha=abcdef012345"
   assert_output --partial "verdict=SKIPPED"
 
   run cat "${gh_sum}"
   assert_success
   assert_output --partial "PR Verdict SHA-256"
 
-  # Enterprise with Makefile targets (validate-calm & certify reporting 1 SKIPPED)
+  # Run with Makefile targets: qa-unit passes, qa-frontend returns exit 20 (SKIPPED), qa-mcp fails (exit 1)
   cat >"${WORK_REPO}/Makefile" <<'EOF'
 qa-lint:
 	@echo "lint ok"
+qa-unit:
+	@echo "blast qa-unit ok"
+qa-frontend:
+	@exit 20
 validate-calm:
 	@echo "make calm ok"
 certify:
@@ -473,14 +515,24 @@ EOF
     GITHUB_ACTIONS=true GITHUB_BASE_REF=main QA_OFFLINE=1 \
     bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --tier enterprise"
   assert_success
+  assert_output --partial "blast qa-unit ok"
   assert_output --partial "make calm ok"
   run cat "${WORK_REPO}/.agents/artifacts/ci_gate_result.json"
   assert_output --partial '"provider": "github"'
   assert_output --partial '"verdict": "SKIPPED"'
 
+  # Blast selected test failure propagates exit 1 without masking
+  printf '\nqa-mcp:\n\t@exit 1\n' >>"${WORK_REPO}/Makefile"
+  run env PATH="${FAKE_BIN}:${PATH}" \
+    GITHUB_ACTIONS=true GITHUB_BASE_REF=main QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --tier standard"
+  assert_failure 1
+
   # Enterprise fallback: mcp-server/dist/index.js certify --offline & unavailable certify + local empty diff
   rm -f "${WORK_REPO}/Makefile" "${WORK_REPO}/.agents/scripts/certify_task_completion.sh" \
-    "${WORK_REPO}/.agents/scripts/select_tests_by_blast_radius.py"
+    "${WORK_REPO}/.agents/scripts/select_tests_by_blast_radius.py" \
+    "${WORK_REPO}/.agents/artifacts/pr_verdict_attestation.json" \
+    "${WORK_REPO}/.agents/scripts/generate_pr_verdict.py"
   mkdir -p "${WORK_REPO}/mcp-server/dist"
   printf '// stub\n' >"${WORK_REPO}/mcp-server/dist/index.js"
   run env PATH="${FAKE_BIN}:${PATH}" MOCK_SARIF_FIXTURE="${SARIF_FIXTURE}" \

@@ -1,0 +1,44 @@
+{
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "QA-11X Security Scanner",
+          "version": "3.20.1"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "SEC-R6-01",
+          "level": "error",
+          "properties": {
+            "security-severity": "7.5"
+          },
+          "suppressions": [
+            {
+              "kind": "inSource",
+              "status": "rejected",
+              "justification": "Adversarial rejected suppression must NOT suppress finding"
+            }
+          ],
+          "message": {
+            "text": "Active HIGH finding behind rejected suppression"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/auth.py"
+                },
+                "region": {
+                  "startLine": 11
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

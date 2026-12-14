@@ -1,0 +1,19 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://qa-11x.tecnoconsultores.net/vex/lab-nominal",
+  "author": "Tecno Consultores",
+  "timestamp": "2026-12-14T12:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": {
+        "name": "CVE-2026-99999",
+        "aliases": [
+          "GHSA-demo-0001"
+        ]
+      },
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path"
+    }
+  ]
+}

@@ -1,0 +1,320 @@
+{
+  "$schema": "https://calm.finos.org/release/1.2/meta/calm.json",
+  "metadata": [
+    {
+      "qa-11x": {
+        "standard": "QA-11X v3.20",
+        "version": "0.3.0",
+        "project": "qa-11x-ci-adapters",
+        "tier": "enterprise",
+        "owner": "Tecno Consultores"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "unique-id": "ci-platform-adapters",
+      "node-type": "actor",
+      "name": "Thin Verification-Only CI Adapters (4 Platforms)",
+      "description": "Declarative Verification-Only adapters for GitLab CI/CD Components (templates/), Azure DevOps Pipelines (azure-pipelines/), Bitbucket Pipelines (bitbucket/), and Forgejo/Gitea Actions (forgejo/) resolving the shared runner with zero new OCI images.",
+      "interfaces": [
+        {
+          "unique-id": "adapter-runner-dispatch"
+        }
+      ]
+    },
+    {
+      "unique-id": "qa-11x-ci-runner",
+      "node-type": "service",
+      "name": "Shared Rule Zero Verification Runner (core/qa-11x-ci-runner.sh)",
+      "description": "Executable (100755) POSIX/Bash orchestrator enforcing runtime @sha256:<64-hex> image validation, QA_OFFLINE=1, proportional AST blast-radius target execution, serialized 1-container-at-a-time Docker runs, and Python-escaped ci_gate_result.json v1.0.0 emission.",
+      "interfaces": [
+        {
+          "unique-id": "runner-cli-entrypoint"
+        },
+        {
+          "unique-id": "runner-docker-dispatch"
+        },
+        {
+          "unique-id": "runner-sarif-dispatch"
+        }
+      ]
+    },
+    {
+      "unique-id": "sarif-ci-engine",
+      "node-type": "service",
+      "name": "Pure Python 3.15 Stdlib SARIF & Metrics Engine (core/sarif_to_ci.py)",
+      "description": "Zero-dependency Python 3.15 stdlib engine implementing the unified R6 4-level SARIF v2.1.0 profile, multi-SARIF deduplication, OpenVEX not_affected filtering, R1 pr_verdict_attestation.json SHA-256/HMAC verification, escaped native Forgejo/Azure annotations, and anti-XXE Cobertura/LCOV/JUnit summarization.",
+      "interfaces": [
+        {
+          "unique-id": "sarif-engine-cli"
+        },
+        {
+          "unique-id": "sarif-engine-artifacts-io"
+        }
+      ]
+    },
+    {
+      "unique-id": "adapter-static-auditor",
+      "node-type": "service",
+      "name": "Static CI Security & Fleet Parity Auditor (core/validate_adapters.py)",
+      "description": "Pure Python 3.15 stdlib auditor enforcing Verification-Only policy, zizmor-inspired CI hardening (SEC-CI-ACTION-REF, SEC-CI-PR-TARGET-01, SEC-CI-ARTIPACKED-01, SEC-CI-INJECT-01, QA-CI-ESCAPE-01, QA-DOCKER-LOOP-01), block and flow-mapping YAML duplicate-key detection, and offline fleet.lock.json v1.0 digest parity.",
+      "interfaces": [
+        {
+          "unique-id": "auditor-cli"
+        },
+        {
+          "unique-id": "auditor-yaml-read"
+        }
+      ]
+    },
+    {
+      "unique-id": "ephemeral-rule-zero-containers",
+      "node-type": "system",
+      "name": "Pinned Non-Root Ephemeral Docker Runners",
+      "description": "Digest-pinned sinfallas/base-python-uv:3.15, sinfallas/base-node-ionic:26 (pnpm-only), sinfallas/base-bash-qa, sinfallas/remote-graphify, and rhysd/actionlint executed with --rm --restart=no --network none --cap-drop=ALL --security-opt=no-new-privileges:true and zero /var/run/docker.sock mounts.",
+      "interfaces": [
+        {
+          "unique-id": "container-runtime-exec"
+        }
+      ]
+    },
+    {
+      "unique-id": "ci-artifacts-store",
+      "node-type": "database",
+      "name": "Workspace & Verification Artifacts Boundary (.agents/artifacts/)",
+      "description": "Read-only repository inputs and snippet-free verification outputs: ci_gate_result.json (1.0.0), PR_VERDICT.md, gl-sast-report.json, gl-code-quality-report.json, bb-code-insights.json, CodeAnalysisLogs SARIF, and fleet.lock.json.",
+      "interfaces": [
+        {
+          "unique-id": "artifacts-posix-io"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "unique-id": "rel-adapters-to-runner",
+      "description": "CI platform adapters resolve the shared runner via Forgejo action_path, Azure qa11xAdapters checkout, or GitLab/Bitbucket vendored runner_sha256 / SHA-40 detached checkout inside pinned base-bash-qa.",
+      "metadata": {
+        "protocol": "CLI",
+        "transport": "POSIX Bash"
+      },
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "ci-platform-adapters",
+            "interfaces": [
+              "adapter-runner-dispatch"
+            ]
+          },
+          "destination": {
+            "node": "qa-11x-ci-runner",
+            "interfaces": [
+              "runner-cli-entrypoint"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-runner-to-containers",
+      "description": "Runner dispatches AST graph extraction, secret scans, lint/test targets, and SARIF audits sequentially 1 container at a time under Rule Zero non-root isolation.",
+      "metadata": {
+        "protocol": "CLI",
+        "transport": "Docker CLI (Serialized 1 Container)"
+      },
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "qa-11x-ci-runner",
+            "interfaces": [
+              "runner-docker-dispatch"
+            ]
+          },
+          "destination": {
+            "node": "ephemeral-rule-zero-containers",
+            "interfaces": [
+              "container-runtime-exec"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-runner-to-sarif-engine",
+      "description": "Runner executes core/sarif_to_ci.py inside pinned sinfallas/base-python-uv:3.15 (--network none) to verify R1 attestations, emit escaped annotations, summarize coverage/JUnit, and serialize ci_gate_result.json v1.0.0.",
+      "metadata": {
+        "protocol": "CLI",
+        "transport": "Offline Python Container"
+      },
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "qa-11x-ci-runner",
+            "interfaces": [
+              "runner-sarif-dispatch"
+            ]
+          },
+          "destination": {
+            "node": "sarif-ci-engine",
+            "interfaces": [
+              "sarif-engine-cli"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-sarif-engine-to-artifacts",
+      "description": "SARIF and metrics engine reads SARIF/OpenVEX/Cobertura/LCOV/JUnit/attestation inputs under SEC-PATH-01 and writes zero-source-code reports and ci_gate_result.json.",
+      "metadata": {
+        "protocol": "POSIX",
+        "transport": "Local Filesystem"
+      },
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "sarif-ci-engine",
+            "interfaces": [
+              "sarif-engine-artifacts-io"
+            ]
+          },
+          "destination": {
+            "node": "ci-artifacts-store",
+            "interfaces": [
+              "artifacts-posix-io"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-auditor-to-adapters",
+      "description": "Static auditor inspects all 4 platform adapters, GitHub workflows, docker-compose.qa.yml, core/qa-11x-ci-runner.sh, and fleet.lock.json read-only offline.",
+      "metadata": {
+        "protocol": "POSIX",
+        "transport": "Read-Only Static Scan"
+      },
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "adapter-static-auditor",
+            "interfaces": [
+              "auditor-yaml-read"
+            ]
+          },
+          "destination": {
+            "node": "ci-artifacts-store",
+            "interfaces": [
+              "artifacts-posix-io"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "controls": {
+    "verification-only-boundary": {
+      "description": "Zero deploy, git push, package publish, release creation, or write permissions across all 4 CI platform adapters and .github/workflows/ci.yml.",
+      "nodes": [
+        "ci-platform-adapters",
+        "adapter-static-auditor"
+      ],
+      "relationships": [
+        "rel-adapters-to-runner",
+        "rel-auditor-to-adapters"
+      ],
+      "requirements": [
+        {
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
+          "config": {
+            "control-id": "ADAPTER-VERIFY-ONLY",
+            "name": "Strict Verification-Only CI Surface",
+            "description": "Statically reject deploy, git push, publish, and write permissions while enforcing read-only verification across all adapters."
+          }
+        }
+      ]
+    },
+    "rule-zero-ephemeral-docker": {
+      "description": "All execution, linting, testing, embedded lab, and mutation gates run inside @sha256-pinned non-root ephemeral containers serialized 1 container at a time with zero /var/run/docker.sock mounts and 100755 script mode (QA-GIT-MODE-01).",
+      "nodes": [
+        "qa-11x-ci-runner",
+        "ephemeral-rule-zero-containers"
+      ],
+      "relationships": [
+        "rel-runner-to-containers"
+      ],
+      "requirements": [
+        {
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
+          "config": {
+            "control-id": "QA-RULE-ZERO",
+            "name": "Rule Zero Ephemeral Non-Root Execution & Digest Pinning",
+            "description": "Enforce runtime @sha256:<64-hex> image digests, QA_MAX_CONCURRENT_CONTAINERS=1, --rm --restart=no --cap-drop=ALL, QA-DOCKER-LOOP-01, and fleet.lock.json digest parity."
+          }
+        }
+      ]
+    },
+    "sarif-r6-and-sec-path-01": {
+      "description": "Enforce unified 4-level SARIF R6 severity precedence, ignore rejected suppressions, reject forbidden source snippets (SEC-06), block XXE DTDs, reject duplicate JSON keys, verify R1 manifest_sha256: string|null attestations, and enforce SEC-PATH-01 containment.",
+      "nodes": [
+        "sarif-ci-engine",
+        "ci-artifacts-store"
+      ],
+      "relationships": [
+        "rel-runner-to-sarif-engine",
+        "rel-sarif-engine-to-artifacts"
+      ],
+      "requirements": [
+        {
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
+          "config": {
+            "control-id": "SEC-PATH-01",
+            "name": "Zero-Source SARIF R6, Anti-XXE & R1 Attestation Integrity",
+            "description": "Reject traversal/symlink paths, duplicate JSON keys, XXE entities, source snippets, and invalid canonical attestation hashes fail-closed."
+          }
+        }
+      ]
+    },
+    "zizmor-ci-hardening": {
+      "description": "Enforce SHA-40 uses: action pinning (SEC-CI-ACTION-REF), block pull_request_target (SEC-CI-PR-TARGET-01), require persist-credentials: false (SEC-CI-ARTIPACKED-01), block template injection (SEC-CI-INJECT-01), block $$ shell escape hazards (QA-CI-ESCAPE-01), and detect block/flow-mapping duplicate YAML keys.",
+      "nodes": [
+        "ci-platform-adapters",
+        "adapter-static-auditor"
+      ],
+      "relationships": [
+        "rel-auditor-to-adapters"
+      ],
+      "requirements": [
+        {
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
+          "config": {
+            "control-id": "SEC-CI-ACTION-REF",
+            "name": "zizmor-Style Static CI Hardening",
+            "description": "Block unpinned third-party actions, untrusted PR triggers, credential persistence, template injection, and duplicate YAML keys statically."
+          }
+        }
+      ]
+    },
+    "git-closure-human-gate": {
+      "description": "100% local operator sovereignty (QA-GIT-GATE-01): verification-only CI with permissions: contents: read, persist-credentials: false, SHA-40 pinned actions, and zero automated git push.",
+      "nodes": [
+        "ci-platform-adapters",
+        "qa-11x-ci-runner"
+      ],
+      "relationships": [
+        "rel-adapters-to-runner"
+      ],
+      "requirements": [
+        {
+          "requirement-url": "https://calm.finos.org/release/1.2/meta/control-requirement.json",
+          "config": {
+            "control-id": "QA-GIT-GATE-01",
+            "name": "Local Sovereignty & Verification-Only CI Gate",
+            "description": "Keep all releases and git pushes local under human operator approval while CI runs read-only verification only."
+          }
+        }
+      ]
+    }
+  }
+}

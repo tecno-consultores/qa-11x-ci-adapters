@@ -53,3 +53,9 @@ jobs:
         run: |
           set -euo pipefail
           make qa-bats
+
+      - name: Run embedded offline laboratory (<60s, Zero-Footprint)
+        shell: bash
+        run: |
+          set -euo pipefail
+          make qa-lab

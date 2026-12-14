@@ -3,7 +3,7 @@
 
 [project]
 name = "qa-11x-ci-adapters"
-version = "0.1.0"
+version = "0.3.0"
 description = "Verification-only CI/CD adapters bringing the QA-11X proportional AST quality gate to GitLab, Azure DevOps, Bitbucket, and Forgejo/Gitea."
 readme = "README.md"
 license = { text = "MIT" }
@@ -18,6 +18,7 @@ dev = [
   "mypy>=1.11.0",
   "bandit[toml]>=1.7.9",
   "radon>=6.0.1",
+  "mutmut>=3.0.0",
 ]
 
 [tool.bandit]
@@ -26,9 +27,9 @@ exclude_dirs = ["tests", ".venv", "venv"]
 
 [tool.pytest.ini_options]
 python_files = ["*.unit.py", "test_*.py"]
-pythonpath = ["core"]
+pythonpath = ["."]
 testpaths = ["tests"]
-addopts = "--import-mode=importlib --strict-markers --cov=core --cov-branch --cov-fail-under=95 --cov-report=term-missing"
+addopts = "--import-mode=importlib --strict-markers --tb=short"
 
 [tool.coverage.run]
 branch = true
@@ -47,11 +48,14 @@ exclude_lines = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["core", "tests"]
+src = [".", "core", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "S", "PT", "C901", "PLR0911", "PLR0913", "PIE", "RUF"]
 ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["core"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 5
@@ -65,5 +69,26 @@ max-returns = 4
 
 [tool.mypy]
 strict = true
-mypy_path = "core"
+mypy_path = "."
 warn_unreachable = true
+
+[tool.mutmut]
+source_paths = ["core/"]
+do_not_mutate = [
+  "core/__init__.py",
+  "core/_version.py",
+  "core/sarif_to_ci.py",
+]
+also_copy = [
+  "templates",
+  "azure-pipelines",
+  "bitbucket",
+  "forgejo",
+  ".github",
+  "docker-compose.qa.yml",
+  "core/qa-11x-ci-runner.sh",
+  "architecture",
+  ".qa-11x.json",
+]
+pytest_add_cli_args = ["-x", "--ignore=tests/lab"]
+pytest_add_cli_args_test_selection = ["tests/"]

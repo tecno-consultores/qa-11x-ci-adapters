@@ -2,7 +2,8 @@
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
 #
 # Azure DevOps Pipelines Template — QA-11X Verification-Only Quality Gate.
-# Scope: Read-only verification, AST blast-radius selection, SARIF & PR_VERDICT.md artifacts.
+# Scope: Read-only verification, AST blast-radius selection, native CodeAnalysisLogs SARIF,
+#        JUnit/Cobertura publishing, and PR_VERDICT.md artifacts. Zero new OCI images.
 # Zero deploy, zero push, zero publish steps.
 
 parameters:
@@ -36,9 +37,25 @@ parameters:
   - name: graphifyImage
     type: string
     default: "sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
+  - name: pool
+    type: object
+    default:
+      vmImage: "ubuntu-24.04"
   - name: runnerPath
     type: string
-    default: "core/qa-11x-ci-runner.sh"
+    default: ""
+  - name: offline
+    type: string
+    default: "0"
+  - name: emitAnnotations
+    type: string
+    default: "true"
+  - name: junitResultsFiles
+    type: string
+    default: ".agents/.cache/coverage/junit*.xml"
+  - name: coverageSummaryFile
+    type: string
+    default: ".agents/.cache/coverage/python.xml"
   - name: timeoutInMinutes
     type: number
     default: 30
@@ -50,16 +67,33 @@ stages:
       - job: QA11XGate
         displayName: "Run QA-11X Proportional Quality Gate"
         timeoutInMinutes: ${{ parameters.timeoutInMinutes }}
-        pool:
-          vmImage: ubuntu-latest
+        pool: ${{ parameters.pool }}
         steps:
           - checkout: self
             fetchDepth: 0
             persistCredentials: false
 
+          - checkout: qa11xAdapters
+            fetchDepth: 1
+            persistCredentials: false
+            path: _qa11x_adapters
+
           - bash: |
               set -euo pipefail
-              bash "${QA_RUNNER_PATH}"
+              if [ -n "${QA_RUNNER_PATH}" ]; then
+                if [[ "${QA_RUNNER_PATH}" == /* ]] || [[ "${QA_RUNNER_PATH}" == *".."* ]] || [ -L "${QA_RUNNER_PATH}" ] || [ ! -f "${QA_RUNNER_PATH}" ]; then
+                  printf "ERROR: Invalid runnerPath '%s' (SEC-PATH-01).\n" "${QA_RUNNER_PATH}" >&2
+                  exit 1
+                fi
+                RESOLVED_RUNNER="${QA_RUNNER_PATH}"
+              else
+                RESOLVED_RUNNER="${QA_ADAPTERS_DIR}/core/qa-11x-ci-runner.sh"
+                if [ -L "${RESOLVED_RUNNER}" ] || [ ! -f "${RESOLVED_RUNNER}" ]; then
+                  printf "ERROR: Missing qa11xAdapters checkout runner at '%s'.\n" "${RESOLVED_RUNNER}" >&2
+                  exit 1
+                fi
+              fi
+              bash "${RESOLVED_RUNNER}"
             displayName: "Execute QA-11X verification runner (Rule Zero)"
             env:
               QA_TIER: ${{ parameters.tier }}
@@ -70,12 +104,37 @@ stages:
               QA_NODE_IMAGE: ${{ parameters.nodeImage }}
               QA_GRAPHIFY_IMAGE: ${{ parameters.graphifyImage }}
               QA_RUNNER_PATH: ${{ parameters.runnerPath }}
+              QA_ADAPTERS_DIR: "$(Pipeline.Workspace)/_qa11x_adapters"
+              QA_OFFLINE: ${{ parameters.offline }}
+              QA_EMIT_ANNOTATIONS: ${{ parameters.emitAnnotations }}
               QA_EXPORT_FORMAT: summary
               QA_MAX_CONCURRENT_CONTAINERS: "1"
               COMPOSE_PARALLEL_LIMIT: "1"
 
+          - task: PublishBuildArtifacts@1
+            displayName: "Publish SARIF to CodeAnalysisLogs"
+            condition: always()
+            inputs:
+              PathtoPublish: ".agents/artifacts/code-analysis-logs"
+              ArtifactName: "CodeAnalysisLogs"
+              publishLocation: "Container"
+
+          - task: PublishTestResults@2
+            displayName: "Publish JUnit Test Results"
+            condition: always()
+            inputs:
+              testResultsFormat: "JUnit"
+              testResultsFiles: ${{ parameters.junitResultsFiles }}
+              failTaskOnFailedTests: false
+
+          - task: PublishCodeCoverageResults@2
+            displayName: "Publish Cobertura Code Coverage"
+            condition: always()
+            inputs:
+              summaryFileLocation: ${{ parameters.coverageSummaryFile }}
+
           - task: PublishPipelineArtifact@1
-            displayName: "Publish PR_VERDICT.md and SARIF artifacts"
+            displayName: "Publish PR_VERDICT.md and ci_gate_result.json"
             condition: always()
             inputs:
               targetPath: ".agents/artifacts"
