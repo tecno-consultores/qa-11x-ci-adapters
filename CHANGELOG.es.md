@@ -11,6 +11,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### Añadido
 - **Distribución del Runner con Cero Imágenes OCI Nuevas (Hito 1 · `v0.2.0`):**
   - Actualizado `azure-pipelines/qa-11x-gate.yml` con `checkout: qa11xAdapters` explícito (`fetchDepth: 1`, `persistCredentials: false`, `path: _qa11x_adapters`), publicación nativa de SARIF en `CodeAnalysisLogs`, parámetro `pool` configurable (eliminando `ubuntu-latest` flotante) y `PublishTestResults@2` / `PublishCodeCoverageResults@2`.

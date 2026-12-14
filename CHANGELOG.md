@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
 ### Added
 - **Zero-New-OCI-Image Runner Distribution (Milestone 1 · `v0.2.0`):**
   - Updated `azure-pipelines/qa-11x-gate.yml` with explicit `checkout: qa11xAdapters` (`fetchDepth: 1`, `persistCredentials: false`, `path: _qa11x_adapters`), native `CodeAnalysisLogs` SARIF build artifact publishing, parameterized `pool` (removing floating `ubuntu-latest`), and `PublishTestResults@2` / `PublishCodeCoverageResults@2`.
