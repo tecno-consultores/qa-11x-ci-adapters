@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- Bilingual community governance files ([`CONTRIBUTING.md`](CONTRIBUTING.md) / [`CONTRIBUTING.es.md`](CONTRIBUTING.es.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) / [`CODE_OF_CONDUCT.es.md`](CODE_OF_CONDUCT.es.md)).
 - Bilingual Living Roadmap ([`ROADMAP.md`](ROADMAP.md) / [`ROADMAP.es.md`](ROADMAP.es.md)) defining planned Verification-Only milestones (`v0.2.0` through `v1.0.0`).
 
 ## [0.1.0] - 2026-12-13

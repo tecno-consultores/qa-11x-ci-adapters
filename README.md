@@ -124,6 +124,13 @@ See [`TESTING.md`](TESTING.md), [`ROADMAP.md`](ROADMAP.md), [`CHANGELOG.md`](CHA
 
 ---
 
+## Contributing & Community
+
+- Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before proposing changes or running local validations.
+- All participants must abide by our [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) and report vulnerabilities privately via [`SECURITY.md`](SECURITY.md).
+
+---
+
 ## License
 
 MIT License — Copyright (C) 2026 [Jesus Palencia](https://github.com/sinfallas) (Creado en [Tecno Consultores](https://www.tecnoconsultores.net/)). See [`LICENSE`](LICENSE) for details.
