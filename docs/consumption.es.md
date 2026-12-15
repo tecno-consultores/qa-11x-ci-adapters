@@ -62,7 +62,7 @@ resources:
       type: github
       endpoint: tu-conexion-servicio-github
       name: tecno-consultores/qa-11x-ci-adapters
-      ref: refs/tags/v0.3.0
+      ref: refs/tags/v1.0.0
 
 stages:
   - template: azure-pipelines/qa-11x-gate.yml@qa11xAdapters
@@ -87,7 +87,7 @@ stages:
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/tu-org/qa-11x-ci-adapters/qa-11x-gate@0.3.0
+  - component: $CI_SERVER_FQDN/tu-org/qa-11x-ci-adapters/qa-11x-gate@1.0.0
     inputs:
       tier: auto
       lang: auto
@@ -101,7 +101,7 @@ include:
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/tu-org/qa-11x-ci-adapters/qa-11x-gate@0.3.0
+  - component: $CI_SERVER_FQDN/tu-org/qa-11x-ci-adapters/qa-11x-gate@1.0.0
     inputs:
       tier: enterprise
       offline: "1"
@@ -131,3 +131,12 @@ Copia el ancla YAML reutilizable desde [`bitbucket/qa-11x-gate.yml`](../bitbucke
   ```bash
   python3 core/validate_adapters.py --root . --fleet-lock ruta/a/fleet.lock.json
   ```
+
+---
+
+## 7. Contratos Congelados `v1.0.0` y Soberanía Local (`QA-GIT-GATE-01`)
+
+- **Esquemas JSON Congelados (`schemas/`):** `ci-gate-result.v1.schema.json` (`schema_version: "1.0.0"`), `gitlab-sast.v15.schema.json` (`15.0.7`), `gitlab-codequality.v1.schema.json` y `bitbucket-code-insights.v1.schema.json` se validan offline con validadores en stdlib puro (`tests/test_v100_contract_freeze.unit.py`).
+- **Verificación en Catálogo de Componentes GitLab CI/CD:** Tras subir la etiqueta `v1.0.0` a tu mirror de solo lectura en GitLab, verifica que el catálogo exponga `templates/qa-11x-gate/template.yml` únicamente con permisos de solo lectura (`0` pasos de deploy/push).
+- **Verificación en Forgejo / Gitea:** Fija `forgejo/qa-11x-gate@<sha-commit-40-hex>` en workflows consumidores y valida `permissions: contents: read` + `persist-credentials: false` (`SEC-CI-ACTION-REF`, `SEC-CI-ARTIPACKED-01`).
+- **Puente Aguas Abajo sin Snippets (`SEC-06`):** `ci_gate_result.json` (`1.0.0`) transporta exclusivamente metadatos y digests SHA-256 (`0` fragmentos de código fuente) para consumo directo de `qa-11x-compliance-bundle` y `qa-11x-hub`.

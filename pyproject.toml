@@ -3,7 +3,7 @@
 
 [project]
 name = "qa-11x-ci-adapters"
-version = "0.3.0"
+version = "1.0.0"
 description = "Verification-only CI/CD adapters bringing the QA-11X proportional AST quality gate to GitLab, Azure DevOps, Bitbucket, and Forgejo/Gitea."
 readme = "README.md"
 license = { text = "MIT" }
@@ -88,6 +88,7 @@ also_copy = [
   "docker-compose.qa.yml",
   "core/qa-11x-ci-runner.sh",
   "architecture",
+  "schemas",
   ".qa-11x.json",
 ]
 pytest_add_cli_args = ["-x", "--ignore=tests/lab"]

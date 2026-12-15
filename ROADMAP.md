@@ -12,7 +12,7 @@
 > **LIVING ROADMAP POLICY (Pattern A — Standard QA-11X):**
 > 1. This file tracks **only active (`🚧 In Progress`) and planned (`⏳ Pending`) milestones** so maintainers and AI agents see current priorities without historical token bloat.
 > 2. Once a milestone reaches `100%`, summarize deliverables under `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md) (and mirror in `CHANGELOG.es.md`) and graduate it out of `ROADMAP.{md,es.md}`.
-> 3. **Delivered History (`v0.1.0`, Milestones 1–2 / `v0.2.0–v0.3.0`):** Permanently preserved in [`CHANGELOG.md`](CHANGELOG.md), [`TESTING.md`](TESTING.md), [`SECURITY.md`](SECURITY.md), [`docs/consumption.md`](docs/consumption.md), and `git log`.
+> 3. **Delivered History (`v0.1.0–v1.0.0`):** Permanently preserved in [`CHANGELOG.md`](CHANGELOG.md), [`TESTING.md`](TESTING.md), [`SECURITY.md`](SECURITY.md), [`docs/consumption.md`](docs/consumption.md), and `git log`.
 
 ---
 
@@ -20,16 +20,14 @@
 
 | Milestone | Scope, Target Release, Wave & Dependencies | Priority & Verifiable Exit Criteria | Status | Progress |
 | :--- | :--- | :--- | :---: | :---: |
-| **Milestone 3** | `v1.0.0` (**Wave 3**, deps: Wave 2 `qa-11x-hub` + `qa-11x-lab` E2E) — Frozen `v1` Contracts, Offline Native Schema Checks & Ecosystem Certification | **Medium** · `ci_gate_result.json` `1.0.0` frozen, certified in `qa-11x-lab` `E2E-01`/`E2E-02`, `>= 95%` Python & `kcov` Bash coverage | ⏳ Pending | `0%` |
+| **Post-`v1.0.0` Backlog** | `v1.1.0+` (Optional / Deferred) — Additional Verification-Only Adapters & Maintenance | **Low** · Strictly additive within `v1.x` frozen contracts (`schemas/*.schema.json`) | ⏳ Pending | `0%` |
 
 ---
 
-## ⏳ Milestone 3: `v1.0.0` — Frozen `v1` Contracts, Offline Native Schema Checks & Ecosystem Certification
+## ⏳ Post-`v1.0.0` Backlog (Optional / Deferred)
 
-- [ ] Freeze `ci_gate_result.json` (`schema_version: "1.0.0"`) and CLI/environment interfaces across GitLab, Azure DevOps, Bitbucket, and Forgejo/Gitea with backward-compatibility tests.
-- [ ] Vendor pure-stdlib offline JSON Schema validators in `tests/` for GitLab SAST v15.x (`gl-sast-report.json`), GitLab Code Quality (`gl-code-quality-report.json`), and Bitbucket Code Insights (`bb-code-insights.json`).
-- [ ] Add a read-only, snippet-stripped (`SEC-06`) export contract compatible with `qa-11x-hub` ingestion and `qa-11x-compliance-bundle` evidence aggregation.
-- [ ] Certify `v1.0.0` end-to-end inside `qa-11x-lab` `E2E-01`/`E2E-02` and finalize GitLab CI/CD Component Catalog & Forgejo/Gitea verification guides under strict `QA-GIT-GATE-01` local release sovereignty.
+- [ ] Track upstream GitLab SAST v16+ schema releases with additive offline schema validators under `schemas/` when adopted by GitLab runners.
+- [ ] Evaluate optional post-`v1.0.0` adapters (Jenkins, CircleCI, Buildkite) only under strict Verification-Only policy (`QA-GIT-GATE-01`).
 
 ---
 

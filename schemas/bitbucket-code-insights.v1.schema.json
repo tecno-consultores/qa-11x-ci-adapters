@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://qa-11x.tecnoconsultores.net/schemas/bitbucket-code-insights.v1.schema.json",
+  "title": "Bitbucket Code Insights Report Contract (QA-11X Frozen v1.0.0)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["report", "annotations", "truncated", "total_findings"],
+  "properties": {
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "details", "report_type", "reporter", "result", "data"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1 },
+        "details": { "type": "string", "minLength": 1 },
+        "report_type": { "const": "SECURITY" },
+        "reporter": { "const": "qa-11x-ci-adapters" },
+        "result": { "type": "string", "enum": ["PASSED", "FAILED"] },
+        "data": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["title", "type", "value"],
+            "properties": {
+              "title": { "type": "string", "minLength": 1 },
+              "type": { "type": "string", "enum": ["NUMBER", "BOOLEAN", "TEXT"] },
+              "value": { "type": ["integer", "boolean", "string"] }
+            }
+          }
+        }
+      }
+    },
+    "annotations": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["external_id", "annotation_type", "severity", "summary", "path", "line", "result"],
+        "properties": {
+          "external_id": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "annotation_type": { "const": "VULNERABILITY" },
+          "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 450 },
+          "path": { "type": "string", "minLength": 1 },
+          "line": { "type": "integer", "minimum": 1 },
+          "result": { "type": "string", "enum": ["PASSED", "FAILED"] }
+        }
+      }
+    },
+    "truncated": { "type": "boolean" },
+    "total_findings": { "type": "integer", "minimum": 0 }
+  }
+}

@@ -59,10 +59,10 @@ Runs via `make qa-lab` (`< 60s`, `--network none`, Zero-Footprint SHA-256 verifi
 
 ---
 
-## 4. Latest Certified Baseline (`v0.3.0`)
+## 4. Latest Certified Baseline (`v1.0.0`)
 
-- **Python Unit & Coverage (`make qa-unit`):** `50/50` passed, `99.74%` line+branch coverage (`>= 95%`).
+- **Python Unit & Coverage (`make qa-unit`):** `54/54` passed (incl. `4` frozen JSON Schema v1.0.0 contract tests in `tests/test_v100_contract_freeze.unit.py`), `99.74%` line+branch coverage (`>= 95%`).
 - **Bash & Multi-Provider BATS (`make qa-bats`):** `7/7` passed, `97.17%` rootless `kcov` coverage (`>= 95%`).
 - **Embedded Offline Lab (`make qa-lab`):** Python `verify_lab.py` (`0.03s`, Zero-Footprint) + BATS `verify_providers.bats` (`3/3` passed).
 - **Offline Mutation Gate (`make qa-mutation`):** `mutmut` MSI `86.25%` (`2773` killed / `442` survived / `0` timeouts, `>= 80%`).
-- **Static & Governance Gates:** `ruff`, `mypy --strict`, `bandit` (`0`), `radon cc/mi` Grade A, `validate_adapters.py` + `fleet.lock.json` (`0`), `shellcheck`/`shfmt`, `actionlint`, FINOS CALM `1.2` (`6` nodes / `5` relationships / `5` controls), Graphify AST (`851` nodes / `1517` edges), and `certify_11x_gate` (`PASS`, `tier: enterprise`, `0` blockers).
+- **Static & Governance Gates:** `ruff`, `mypy --strict`, `bandit` (`0`), `radon cc/mi` Grade A, `validate_adapters.py` + `fleet.lock.json` (`0`), `shellcheck`/`shfmt`, `actionlint`, FINOS CALM `1.2` (`1.0.0`, `6` nodes / `5` relationships / `5` controls), `0` STIG/OWASP findings.

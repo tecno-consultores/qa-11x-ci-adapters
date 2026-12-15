@@ -12,7 +12,7 @@
 > **POLÍTICA DE HOJA DE RUTA VIVA (Patrón A — Standard QA-11X):**
 > 1. Este archivo registra **únicamente hitos activos (`🚧 En Progreso`) y planificados (`⏳ Pendiente`)** para que mantenedores y agentes IA vean prioridades vigentes sin ruido histórico.
 > 2. Cuando un hito alcanza `100%`, sus entregables se resumen bajo `## [Unreleased]` en [`CHANGELOG.es.md`](CHANGELOG.es.md) (con espejo en `CHANGELOG.md`) y se gradúa fuera de `ROADMAP.{md,es.md}`.
-> 3. **Historial Entregado (`v0.1.0`, Hitos 1–2 / `v0.2.0–v0.3.0`):** Preservado permanentemente en [`CHANGELOG.es.md`](CHANGELOG.es.md), [`TESTING.es.md`](TESTING.es.md), [`SECURITY.es.md`](SECURITY.es.md), [`docs/consumption.es.md`](docs/consumption.es.md) y `git log`.
+> 3. **Historial Entregado (`v0.1.0–v1.0.0`):** Preservado permanentemente en [`CHANGELOG.es.md`](CHANGELOG.es.md), [`TESTING.es.md`](TESTING.es.md), [`SECURITY.es.md`](SECURITY.es.md), [`docs/consumption.es.md`](docs/consumption.es.md) y `git log`.
 
 ---
 
@@ -20,16 +20,14 @@
 
 | Hito | Alcance, Versión Objetivo, Ola y Dependencias | Prioridad y Criterios de Salida Verificables | Estado | Progreso |
 | :--- | :--- | :--- | :---: | :---: |
-| **Hito 3** | `v1.0.0` (**Ola 3**, deps: Ola 2 `qa-11x-hub` + `qa-11x-lab` E2E) — Contratos `v1` Congelados, Esquemas Nativos Offline y Certificación Ecosistémica | **Media** · `ci_gate_result.json` `1.0.0` congelado, certificado en `qa-11x-lab` `E2E-01`/`E2E-02`, `>= 95%` cob. Python y `kcov` Bash | ⏳ Pendiente | `0%` |
+| **Backlog Post-`v1.0.0`** | `v1.1.0+` (Opcional / Pospuesto) — Adaptadores Solo-Verificación Adicionales y Mantenimiento | **Baja** · Estrictamente aditivo dentro de los contratos congelados `v1.x` (`schemas/*.schema.json`) | ⏳ Pendiente | `0%` |
 
 ---
 
-## ⏳ Hito 3: `v1.0.0` — Contratos `v1` Congelados, Esquemas Nativos Offline y Certificación Ecosistémica
+## ⏳ Backlog Post-`v1.0.0` (Opcional / Pospuesto)
 
-- [ ] Congelar `ci_gate_result.json` (`schema_version: "1.0.0"`) y las interfaces CLI/entorno en GitLab, Azure DevOps, Bitbucket y Forgejo/Gitea con pruebas de retrocompatibilidad.
-- [ ] Incorporar validadores JSON Schema offline en stdlib puro dentro de `tests/` para GitLab SAST v15.x (`gl-sast-report.json`), GitLab Code Quality (`gl-code-quality-report.json`) y Bitbucket Code Insights (`bb-code-insights.json`).
-- [ ] Añadir contrato de exportación solo-lectura sin snippets (`SEC-06`) compatible con la ingesta de `qa-11x-hub` y la agregación de evidencias de `qa-11x-compliance-bundle`.
-- [ ] Certificar `v1.0.0` extremo a extremo dentro de `qa-11x-lab` `E2E-01`/`E2E-02` y finalizar las guías de catálogo de GitLab CI/CD Components y Forgejo/Gitea Actions bajo estricta soberanía local de liberaciones (`QA-GIT-GATE-01`).
+- [ ] Seguir futuras versiones de esquema GitLab SAST v16+ con validadores JSON Schema offline aditivos bajo `schemas/` cuando los adopte GitLab.
+- [ ] Evaluar adaptadores opcionales post-`v1.0.0` (Jenkins, CircleCI, Buildkite) únicamente bajo política estricta Solo-Verificación (`QA-GIT-GATE-01`).
 
 ---
 

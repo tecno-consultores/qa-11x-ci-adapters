@@ -11,6 +11,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-15
+
+### Added
+- Frozen Draft 2020-12 JSON Schemas under `schemas/`: `ci-gate-result.v1.schema.json` (`1.0.0`), `gitlab-sast.v15.schema.json` (`15.0.7`), `gitlab-codequality.v1.schema.json`, and `bitbucket-code-insights.v1.schema.json`.
+- Pure Python 3.15 stdlib offline JSON Schema validator & v1.0.0 contract freeze suite (`tests/test_v100_contract_freeze.unit.py`) asserting backward-compatible native report schemas, read-only snippet-stripped (`SEC-06`) compatibility with `qa-11x-hub` and `qa-11x-compliance-bundle`, fail-closed breaking-change detection, and Verification-Only compliance across all `4` platform templates.
+
+### Changed
+- Graduated Milestone 3 (`v1.0.0`) across `pyproject.toml`, `core/_version.py` (`ADAPTERS_VERSION = "1.0.0"`), `architecture/qa-11x-ci-adapters.calm.json`, and finalized GitLab CI/CD Component Catalog & Forgejo/Gitea verification guides in `docs/consumption.{md,es.md}` (`54/54` Pytest `99.74%` cov, `7/7` BATS `97.17%` `kcov`, `make qa-lab` Zero-Footprint).
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

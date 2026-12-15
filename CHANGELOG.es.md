@@ -11,6 +11,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-15
+
+### Añadido
+- Esquemas JSON Draft 2020-12 congelados bajo `schemas/`: `ci-gate-result.v1.schema.json` (`1.0.0`), `gitlab-sast.v15.schema.json` (`15.0.7`), `gitlab-codequality.v1.schema.json` y `bitbucket-code-insights.v1.schema.json`.
+- Validador JSON Schema offline en stdlib puro Python 3.15 y suite de congelación `v1.0.0` (`tests/test_v100_contract_freeze.unit.py`) verificando retrocompatibilidad de reportes nativos, puente solo-lectura sin snippets (`SEC-06`) hacia `qa-11x-hub` y `qa-11x-compliance-bundle`, rechazo fail-closed de mutaciones con ruptura y política Solo-Verificación en las `4` plantillas de plataforma.
+
+### Cambiado
+- Graduado el Hito 3 (`v1.0.0`) en `pyproject.toml`, `core/_version.py` (`ADAPTERS_VERSION = "1.0.0"`), `architecture/qa-11x-ci-adapters.calm.json` y finalizadas las guías de verificación de GitLab CI/CD Component Catalog y Forgejo/Gitea en `docs/consumption.{md,es.md}` (`54/54` Pytest `99.74%` cob., `7/7` BATS `97.17%` `kcov`, `make qa-lab` Zero-Footprint).
+
 ## [0.3.0] - 2026-12-14
 
 ### Añadido

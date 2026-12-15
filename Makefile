@@ -47,7 +47,7 @@ qa-mutation:
 		work="/tmp/mutmut-work"; \
 		rm -rf "$$work" && mkdir -p "$$work"; \
 		cp pyproject.toml .qa-11x.json docker-compose.qa.yml "$$work/"; \
-		cp -r core tests templates azure-pipelines bitbucket forgejo .github architecture "$$work/"; \
+		cp -r core tests templates azure-pipelines bitbucket forgejo .github architecture schemas "$$work/"; \
 		rm -rf "$$work/tests/bats" "$$work/tests/lab"; \
 		cd "$$work"; \
 		mutmut run || true; \

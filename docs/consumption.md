@@ -62,7 +62,7 @@ resources:
       type: github
       endpoint: your-github-service-connection
       name: tecno-consultores/qa-11x-ci-adapters
-      ref: refs/tags/v0.3.0
+      ref: refs/tags/v1.0.0
 
 stages:
   - template: azure-pipelines/qa-11x-gate.yml@qa11xAdapters
@@ -87,7 +87,7 @@ GitLab `include: component:` only resolves components hosted inside a GitLab ins
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/your-org/qa-11x-ci-adapters/qa-11x-gate@0.3.0
+  - component: $CI_SERVER_FQDN/your-org/qa-11x-ci-adapters/qa-11x-gate@1.0.0
     inputs:
       tier: auto
       lang: auto
@@ -101,7 +101,7 @@ include:
 
 ```yaml
 include:
-  - component: $CI_SERVER_FQDN/your-org/qa-11x-ci-adapters/qa-11x-gate@0.3.0
+  - component: $CI_SERVER_FQDN/your-org/qa-11x-ci-adapters/qa-11x-gate@1.0.0
     inputs:
       tier: enterprise
       offline: "1"
@@ -131,3 +131,12 @@ Copy the reusable YAML anchor from [`bitbucket/qa-11x-gate.yml`](../bitbucket/qa
   ```bash
   python3 core/validate_adapters.py --root . --fleet-lock path/to/fleet.lock.json
   ```
+
+---
+
+## 7. Frozen `v1.0.0` Contracts & Local Release Sovereignty (`QA-GIT-GATE-01`)
+
+- **Frozen JSON Schemas (`schemas/`):** `ci-gate-result.v1.schema.json` (`schema_version: "1.0.0"`), `gitlab-sast.v15.schema.json` (`15.0.7`), `gitlab-codequality.v1.schema.json`, and `bitbucket-code-insights.v1.schema.json` are verified offline by pure-stdlib validators (`tests/test_v100_contract_freeze.unit.py`).
+- **GitLab CI/CD Component Catalog Verification:** After pushing the `v1.0.0` tag to your read-only GitLab mirror, verify the catalog entry exposes `templates/qa-11x-gate/template.yml` with read-only permissions (`0` deploy/push steps).
+- **Forgejo / Gitea Verification:** Pin `forgejo/qa-11x-gate@<40-char-commit-sha>` in consumer workflows and verify `permissions: contents: read` + `persist-credentials: false` (`SEC-CI-ACTION-REF`, `SEC-CI-ARTIPACKED-01`).
+- **Snippet-Free Downstream Bridge (`SEC-06`):** `ci_gate_result.json` (`1.0.0`) carries metadata counts and SHA-256 digests only (`0` source snippets) for direct consumption by `qa-11x-compliance-bundle` and `qa-11x-hub`.

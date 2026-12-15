@@ -59,10 +59,10 @@ Ejecutado vía `make qa-lab` (`< 60s`, `--network none`, verificación SHA-256 Z
 
 ---
 
-## 4. Línea Base Certificada Reciente (`v0.3.0`)
+## 4. Línea Base Certificada Reciente (`v1.0.0`)
 
-- **Pruebas Unitarias y Cobertura Python (`make qa-unit`):** `50/50` aprobadas, `99.74%` de cobertura de líneas y ramas (`>= 95%`).
+- **Pruebas Unitarias y Cobertura Python (`make qa-unit`):** `54/54` aprobadas (incl. `4` pruebas de contratos JSON Schema v1.0.0 en `tests/test_v100_contract_freeze.unit.py`), `99.74%` de cobertura de líneas y ramas (`>= 95%`).
 - **Bash y BATS Multi-Proveedor (`make qa-bats`):** `7/7` aprobadas, `97.17%` de cobertura `kcov` rootless (`>= 95%`).
 - **Laboratorio Embebido Offline (`make qa-lab`):** Python `verify_lab.py` (`0.03s`, Zero-Footprint) + BATS `verify_providers.bats` (`3/3` aprobadas).
 - **Compuerta de Mutación Offline (`make qa-mutation`):** `mutmut` MSI `86.25%` (`2773` eliminados / `442` sobrevivientes / `0` timeouts, `>= 80%`).
-- **Compuertas Estáticas y Gobernanza:** `ruff`, `mypy --strict`, `bandit` (`0`), `radon cc/mi` Grado A, `validate_adapters.py` + `fleet.lock.json` (`0`), `shellcheck`/`shfmt`, `actionlint`, FINOS CALM `1.2` (`6` nodos / `5` relaciones / `5` controles), Graphify AST (`851` nodos / `1517` aristas) y `certify_11x_gate` (`PASS`, `tier: enterprise`, `0` bloqueos).
+- **Compuertas Estáticas y Gobernanza:** `ruff`, `mypy --strict`, `bandit` (`0`), `radon cc/mi` Grado A, `validate_adapters.py` + `fleet.lock.json` (`0`), `shellcheck`/`shfmt`, `actionlint`, FINOS CALM `1.2` (`1.0.0`, `6` nodos / `5` relaciones / `5` controles), `0` hallazgos STIG/OWASP.
