@@ -11,9 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from core._sarif_security import SarifValidationError
+from core._sarif_security import SarifValidationError, load_strict_json
 
 CI_GATE_RESULT_SCHEMA_VERSION = "1.0.0"
+MUTATION_SUMMARY_SCHEMA_VERSION = "1.0"
+_VALID_MUTATION_MODES = frozenset({"full", "incremental"})
 
 XXE_FORBIDDEN_RE = re.compile(r"<!ENTITY|<!DOCTYPE[^>]*\[|<!ELEMENT|<!ATTLIST", re.IGNORECASE)
 EXTERNAL_DOCTYPE_RE = re.compile(r"<!DOCTYPE\s+[A-Za-z0-9_:-]+[^[\]<>]*>", re.IGNORECASE)
@@ -69,6 +71,51 @@ class TestSummary:
             "errors": self.errors,
             "skipped": self.skipped,
         }
+
+
+@dataclass(frozen=True)
+class MutationSummary:
+    """Normalized mutation score summary parsed from .agents/.cache/mutation_summary.json."""
+
+    msi_pct: float | None
+    mode: str
+
+
+def _is_valid_msi_number(raw_msi: Any) -> bool:
+    return isinstance(raw_msi, (int, float)) and not isinstance(raw_msi, bool)
+
+
+def _validate_msi_pct(raw_msi: Any) -> float | None:
+    if raw_msi is None:
+        return None
+    if not _is_valid_msi_number(raw_msi):
+        raise SarifValidationError(f"Invalid mutation_msi_pct value: {raw_msi!r}.")
+    val = float(raw_msi)
+    if math.isfinite(val) and 0.0 <= val <= 100.0:
+        return round(val, 2)
+    raise SarifValidationError(f"Out-of-range mutation_msi_pct: {raw_msi!r}.")
+
+
+def _resolve_mutation_mode(raw_mode: Any, msi_pct: float | None) -> str | None:
+    if raw_mode == "skipped" and msi_pct is None:
+        return None
+    if isinstance(raw_mode, str) and raw_mode in _VALID_MUTATION_MODES:
+        return raw_mode
+    raise SarifValidationError(f"Invalid mutation_mode in mutation_summary.json: {raw_mode!r}.")
+
+
+def parse_mutation_summary(path: Path) -> MutationSummary | None:
+    """Parse optional .agents/.cache/mutation_summary.json (schema_version 1.0)."""
+    doc = load_strict_json(path.read_text(encoding="utf-8"))
+    if not isinstance(doc, dict):
+        raise SarifValidationError("Malformed mutation_summary.json: expected JSON object.")
+    if str(doc.get("schema_version", "")) != MUTATION_SUMMARY_SCHEMA_VERSION:
+        raise SarifValidationError(
+            f"Unsupported mutation_summary.json schema_version: {doc.get('schema_version')!r}."
+        )
+    msi_pct = _validate_msi_pct(doc.get("mutation_msi_pct"))
+    mode = _resolve_mutation_mode(doc.get("mutation_mode"), msi_pct)
+    return MutationSummary(msi_pct=msi_pct, mode=mode) if mode is not None else None
 
 
 def _assert_safe_xml(raw_xml: str) -> str:
@@ -250,19 +297,40 @@ def _format_coverage_row(coverage: CoverageSummary) -> str:
     )
 
 
-def render_metrics_markdown(coverage: CoverageSummary | None, tests: TestSummary | None) -> str:
-    """Render compact Markdown coverage and JUnit test summary tables."""
-    if coverage is None and tests is None:
-        return ""
-    lines = ["#### Coverage & Test Summary", "", "| Metric | Value |", "| :--- | :--- |"]
+def _format_mutation_row(mutation: MutationSummary) -> str:
+    msi_lbl = f"{mutation.msi_pct:.2f}%" if mutation.msi_pct is not None else "N/A"
+    return f"| Mutation MSI ({mutation.mode}) | `{msi_lbl}` |"
+
+
+def _collect_metric_rows(
+    coverage: CoverageSummary | None,
+    tests: TestSummary | None,
+    mutation: MutationSummary | None,
+) -> list[str]:
+    rows: list[str] = []
     if coverage is not None:
-        lines.append(_format_coverage_row(coverage))
+        rows.append(_format_coverage_row(coverage))
     if tests is not None:
-        lines.append(
+        rows.append(
             f"| JUnit Tests | Total `{tests.total}` (passed `{tests.passed}`, "
             f"failed `{tests.failed}`, errors `{tests.errors}`, skipped `{tests.skipped}`) |"
         )
-    return "\n".join(lines) + "\n"
+    if mutation is not None:
+        rows.append(_format_mutation_row(mutation))
+    return rows
+
+
+def render_metrics_markdown(
+    coverage: CoverageSummary | None,
+    tests: TestSummary | None,
+    mutation: MutationSummary | None = None,
+) -> str:
+    """Render compact Markdown coverage, JUnit test, and mutation summary tables."""
+    rows = _collect_metric_rows(coverage, tests, mutation)
+    if not rows:
+        return ""
+    header = ["#### Coverage & Test Summary", "", "| Metric | Value |", "| :--- | :--- |"]
+    return "\n".join([*header, *rows]) + "\n"
 
 
 def _parse_int_env(env: Mapping[str, str], key: str, default: int = 0) -> int:
@@ -279,6 +347,7 @@ def build_ci_gate_result(
     env: Mapping[str, str],
     coverage: CoverageSummary | None = None,
     tests: TestSummary | None = None,
+    mutation: MutationSummary | None = None,
 ) -> dict[str, Any]:
     """Build deterministic ci_gate_result.json (schema_version 1.0.0) without shell printf."""
     payload: dict[str, Any] = {
@@ -300,4 +369,7 @@ def build_ci_gate_result(
         payload["coverage"] = coverage.to_dict()
     if tests is not None:
         payload["tests"] = tests.to_dict()
+    if mutation is not None:
+        payload["mutation_msi_pct"] = mutation.msi_pct
+        payload["mutation_mode"] = mutation.mode
     return payload

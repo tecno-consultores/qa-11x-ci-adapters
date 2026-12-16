@@ -11,6 +11,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
+### Añadido
+- **Emisión Aditiva de Resumen de Mutación Consumer-First (`I1`, Paso 20B):**
+  - Extendido `schemas/ci-gate-result.v1.schema.json` (`schema_version: "1.0.0"`) con las propiedades estrictamente opcionales `mutation_msi_pct` (`number | null`, `0..100`) y `mutation_mode` (`"full" | "incremental" | null`).
+  - Añadidos `MutationSummary` y `parse_mutation_summary()` en stdlib puro Python 3.15 (`core/_coverage_reports.py`, con flag `--mutation-summary` en `core/sarif_to_ci.py` y autodescubrimiento de `.agents/.cache/mutation_summary.json` según `I8` en `core/qa-11x-ci-runner.sh`), emitiendo `mutation_msi_pct` y `mutation_mode` SOLO cuando están presentes y son válidos (preservando `100%` de paridad `v1.0.0` cuando están ausentes u omitidos).
+  - Verificada la ingesta multi-SARIF transparente de los reportes cero-snippet de la Ola 5 `squawk-migrations.sarif` y `opengrep.sarif` junto a `qa-11x-audit.sarif`.
+  - Rotados los digests fijados de `sinfallas/base-python-uv:3.15` en todos los adaptadores, plantillas, runner y fixtures a `@sha256:b7b2fe03...` (`squawk`/`cosign`/`zizmor`), versión actualizada a `1.1.0` y certificada (`55/55` Pytest `99.64%` ramas, `8/8` BATS `97.22%` kcov, `3/3` lab proveedores, `tests/lab/verify_lab.py` `0.03s` Zero-Footprint).
+
 ## [1.0.0] - 2026-12-15
 
 ### Añadido

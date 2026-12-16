@@ -51,7 +51,7 @@ Ejecutado vía `make qa-lab` (`< 60s`, `--network none`, verificación SHA-256 Z
 
 ## 3. Imágenes Base Fijadas por Digest (Rule Zero)
 
-- **Python QA:** `sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653`
+- **Python QA:** `sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7`
 - **Bash QA:** `sinfallas/base-bash-qa@sha256:9aa9aff39303b33268917378585f1706cfec079a02aaabc6bf29c8df2cd5059d`
 - **Node QA (solo pnpm):** `sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9`
 - **Graphify AST:** `sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c`

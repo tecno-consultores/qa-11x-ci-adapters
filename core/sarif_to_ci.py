@@ -15,10 +15,12 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from core._coverage_reports import (
     CoverageSummary,
+    MutationSummary,
     TestSummary,
     build_ci_gate_result,
     parse_coverage_file,
     parse_junit_xml,
+    parse_mutation_summary,
     render_metrics_markdown,
 )
 from core._sarif_parser import (
@@ -66,6 +68,7 @@ __all__ = [
     "SUMMARY_MAX_ROWS",
     "AttestationVerification",
     "CoverageSummary",
+    "MutationSummary",
     "NormalizedFinding",
     "ParsedSarif",
     "SarifValidationError",
@@ -78,6 +81,7 @@ __all__ = [
     "merge_sarif_documents",
     "parse_coverage_file",
     "parse_junit_xml",
+    "parse_mutation_summary",
     "parse_sarif_document",
     "render_metrics_markdown",
     "render_output",
@@ -102,21 +106,28 @@ def _write_or_stdout(rendered: str, out_arg: str | None) -> None:
         sys.stdout.write(rendered)
 
 
+def _load_optional_junit(raw_path: str | None) -> TestSummary | None:
+    if not raw_path:
+        return None
+    junit_path = validate_cli_path(raw_path, must_exist=True)
+    return parse_junit_xml(junit_path.read_text(encoding="utf-8"), source=junit_path.name)
+
+
+def _load_optional_mutation(raw_path: str | None) -> MutationSummary | None:
+    if not raw_path:
+        return None
+    return parse_mutation_summary(validate_cli_path(raw_path, must_exist=True))
+
+
 def _load_optional_metrics(
     args: argparse.Namespace,
-) -> tuple[CoverageSummary | None, TestSummary | None]:
+) -> tuple[CoverageSummary | None, TestSummary | None, MutationSummary | None]:
     cov = (
         parse_coverage_file(validate_cli_path(args.coverage, must_exist=True))
         if args.coverage
         else None
     )
-    junit_path = validate_cli_path(args.junit, must_exist=True) if args.junit else None
-    tests = (
-        parse_junit_xml(junit_path.read_text(encoding="utf-8"), source=junit_path.name)
-        if junit_path
-        else None
-    )
-    return cov, tests
+    return cov, _load_optional_junit(args.junit), _load_optional_mutation(args.mutation_summary)
 
 
 def _run_attestation_mode(args: argparse.Namespace) -> bool:
@@ -134,16 +145,18 @@ def _run_attestation_mode(args: argparse.Namespace) -> bool:
 
 
 def _run_auxiliary_mode(
-    args: argparse.Namespace, cov: CoverageSummary | None, tests: TestSummary | None
+    args: argparse.Namespace,
+    metrics: tuple[CoverageSummary | None, TestSummary | None, MutationSummary | None],
 ) -> bool:
+    cov, tests, mutation = metrics
     if _run_attestation_mode(args):
         return True
     if args.emit_ci_result:
-        payload = build_ci_gate_result(os.environ, coverage=cov, tests=tests)
+        payload = build_ci_gate_result(os.environ, coverage=cov, tests=tests, mutation=mutation)
         _write_or_stdout(json.dumps(payload, indent=2) + "\n", args.emit_ci_result)
         return True
     if args.metrics_md and not args.inputs:
-        _write_or_stdout(render_metrics_markdown(cov, tests), args.metrics_md)
+        _write_or_stdout(render_metrics_markdown(cov, tests, mutation), args.metrics_md)
         return True
     return False
 
@@ -172,6 +185,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--openvex", help="Optional OpenVEX .openvex.json file for not_affected.")
     parser.add_argument("--coverage", help="Optional Cobertura XML or LCOV .info coverage report.")
     parser.add_argument("--junit", help="Optional JUnit XML test report.")
+    parser.add_argument(
+        "--mutation-summary",
+        help="Optional .agents/.cache/mutation_summary.json (schema_version 1.0).",
+    )
     parser.add_argument("--metrics-md", help="Write standalone Markdown metrics summary to path.")
     parser.add_argument(
         "--verify-attestation",
@@ -209,8 +226,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint returning 0 on success or 1 on validation failure."""
     args = _build_parser().parse_args(argv)
     try:
-        cov, tests = _load_optional_metrics(args)
-        if not _run_auxiliary_mode(args, cov, tests):
+        cov, tests, mutation = _load_optional_metrics(args)
+        if not _run_auxiliary_mode(args, (cov, tests, mutation)):
             _run_sarif_mode(args, cov, tests)
     except (SarifValidationError, OSError) as exc:
         sys.stderr.write(f"ERROR: {exc}\n")

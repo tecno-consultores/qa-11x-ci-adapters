@@ -12,14 +12,20 @@ from typing import Any
 from core.sarif_to_ci import (
     ADAPTERS_VERSION,
     CoverageSummary,
+    MutationSummary,
+    SarifValidationError,
     TestSummary,
     build_ci_gate_result,
     load_strict_json,
+    merge_sarif_documents,
+    parse_mutation_summary,
     parse_sarif_document,
+    render_metrics_markdown,
     to_bitbucket_insights,
     to_gitlab_codequality,
     to_gitlab_sast,
 )
+from core.sarif_to_ci import main as sarif_cli_main
 from core.validate_adapters import audit_file, discover_adapter_files
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -187,11 +193,11 @@ def _sample_sarif_doc() -> dict[str, Any]:
 
 def test_v100_frozen_native_report_schemas_pass_offline() -> None:
     """REQ-004: vendor pure-stdlib schema validation for GitLab SAST v15, CQ, and Bitbucket."""
-    assert ADAPTERS_VERSION == "1.0.0"
+    assert ADAPTERS_VERSION == "1.1.0"
     parsed = parse_sarif_document(_sample_sarif_doc())
 
     gl_sast = to_gitlab_sast(parsed, timestamp="2026-12-15T12:00:00")
-    assert gl_sast["scan"]["analyzer"]["version"] == "1.0.0"
+    assert gl_sast["scan"]["analyzer"]["version"] == "1.1.0"
     assert validate_schema_instance(gl_sast, _load_schema("gitlab-sast.v15.schema.json")) == []
 
     gl_cq = to_gitlab_codequality(parsed)
@@ -266,3 +272,148 @@ def test_v100_four_platform_templates_stay_verification_only() -> None:
     assert "forgejo/qa-11x-gate/action.yml" in rel_paths
     for path in files:
         assert audit_file(path, REPO_ROOT) == []
+
+
+def test_v110_additive_mutation_summary_and_wave5_sarif_ingestion(tmp_path: Path) -> None:
+    """REQ-001 (Step 20B): optional mutation_summary.json emission + Squawk/OpenGrep SARIF."""
+    import pytest
+
+    schema = _load_schema("ci-gate-result.v1.schema.json")
+    mut_file = tmp_path / "mutation_summary.json"
+    mut_file.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "generated_at_utc": "2026-12-16T18:00:00Z",
+                "mutation_mode": "incremental",
+                "mutation_msi_pct": 88.75,
+                "min_msi_pct": 80,
+                "status": "PASSED",
+            }
+        ),
+        encoding="utf-8",
+    )
+    parsed_mut = parse_mutation_summary(mut_file)
+    assert parsed_mut == MutationSummary(msi_pct=88.75, mode="incremental")
+
+    env = {
+        "QA_GATE_PROVIDER": "github",
+        "QA_GATE_TIER": "enterprise",
+        "QA_GATE_LANG": "en",
+        "QA_GATE_BLAST_PLAN_TIER": "pr-targeted",
+        "QA_GATE_SAVINGS_PCT": "50",
+        "QA_GATE_GRAPH": "PASS",
+        "QA_GATE_SKIPPED_GATES": "0",
+        "QA_GATE_SARIF_PATH": ".agents/artifacts/qa-11x-audit.sarif",
+        "QA_GATE_VERDICT_SHA": "a" * 64,
+        "QA_GATE_EXPORTS": ".agents/artifacts/sarif-summary.md",
+        "QA_GATE_VERDICT": "PASS",
+        "QA_GATE_EXIT_CODE": "0",
+    }
+    payload_with_mut = build_ci_gate_result(env, mutation=parsed_mut)
+    assert validate_schema_instance(payload_with_mut, schema) == []
+    assert payload_with_mut["mutation_msi_pct"] == 88.75
+    assert payload_with_mut["mutation_mode"] == "incremental"
+
+    # Without mutation summary, v1.0.0 keys remain untouched (omitted)
+    payload_without = build_ci_gate_result(env)
+    assert "mutation_msi_pct" not in payload_without
+    assert "mutation_mode" not in payload_without
+
+    # Markdown metrics rendering includes mutation MSI row
+    md = render_metrics_markdown(None, None, parsed_mut)
+    assert "Mutation MSI (incremental)" in md
+    assert "88.75%" in md
+    assert "N/A" in render_metrics_markdown(None, None, MutationSummary(None, "full"))
+
+    # Skipped mutation summary returns None (omitted cleanly)
+    skipped_file = tmp_path / "skipped.json"
+    skipped_file.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "mutation_mode": "skipped",
+                "mutation_msi_pct": None,
+                "status": "SKIPPED",
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert parse_mutation_summary(skipped_file) is None
+
+    # CLI --emit-ci-result with --mutation-summary
+    out_gate = tmp_path / "ci_gate_result.json"
+    rc = sarif_cli_main(["--emit-ci-result", str(out_gate), "--mutation-summary", str(mut_file)])
+    assert rc == 0
+    written = json.loads(out_gate.read_text(encoding="utf-8"))
+    assert written["mutation_msi_pct"] == 88.75
+
+    # Invalid / out-of-range / malformed mutation summaries fail closed
+    bad_docs: tuple[Any, ...] = (
+        [],
+        {"schema_version": "2.0", "mutation_mode": "full", "mutation_msi_pct": 85.0},
+        {"schema_version": "1.0", "mutation_mode": "invalid", "mutation_msi_pct": 85.0},
+        {"schema_version": "1.0", "mutation_mode": "full", "mutation_msi_pct": True},
+        {"schema_version": "1.0", "mutation_mode": "full", "mutation_msi_pct": 150.0},
+    )
+    for bad_doc in bad_docs:
+        bad_file = tmp_path / "bad.json"
+        bad_file.write_text(json.dumps(bad_doc), encoding="utf-8")
+        with pytest.raises(SarifValidationError):
+            parse_mutation_summary(bad_file)
+
+    # Wave 5 Squawk & OpenGrep zero-snippet SARIF 2.1.0 ingest transparently
+    squawk_sarif = {
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {"driver": {"name": "squawk-pg17", "rules": []}},
+                "results": [
+                    {
+                        "ruleId": "require-concurrent-index-creation",
+                        "level": "error",
+                        "message": {"text": "CREATE INDEX missing CONCURRENTLY"},
+                        "partialFingerprints": {"primaryLocationLineHash": "1" * 64},
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": "migrations/0003.sql"},
+                                    "region": {"startLine": 12},
+                                }
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    opengrep_sarif = {
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {"driver": {"name": "opengrep-sast", "rules": []}},
+                "results": [
+                    {
+                        "ruleId": "qa11x-py-eval-exec",
+                        "level": "error",
+                        "message": {"text": "Dynamic eval() call detected"},
+                        "partialFingerprints": {"primaryLocationLineHash": "2" * 64},
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": "src/app.py"},
+                                    "region": {"startLine": 7},
+                                }
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    merged = merge_sarif_documents([squawk_sarif, opengrep_sarif])
+    assert len(merged.findings) == 2
+    assert {f.rule_id for f in merged.findings} == {
+        "require-concurrent-index-creation",
+        "qa11x-py-eval-exec",
+    }

@@ -10,7 +10,7 @@ export LC_ALL=C
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
-DEFAULT_PYTHON_IMAGE="sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653"
+DEFAULT_PYTHON_IMAGE="sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7"
 DEFAULT_NODE_IMAGE="sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9"
 DEFAULT_GRAPHIFY_IMAGE="sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
 MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.20.1"
@@ -27,6 +27,7 @@ EXPORT_FORMAT="${QA_EXPORT_FORMAT:-auto}"
 INPUT_COVERAGE_FILE="${QA_COVERAGE_FILE:-}"
 INPUT_JUNIT_FILE="${QA_JUNIT_FILE:-}"
 INPUT_OPENVEX_FILE="${QA_OPENVEX_FILE:-}"
+INPUT_MUTATION_SUMMARY_FILE="${QA_MUTATION_SUMMARY_FILE:-}"
 
 usage() {
   cat <<'EOF'
@@ -43,7 +44,16 @@ Usage: qa-11x-ci-runner.sh [options]
   --coverage-file <relative-path>
   --junit-file <relative-path>
   --openvex-file <relative-path>
+  --mutation-summary <relative-path>
   --help
+
+Exit codes:
+  0  Verification gates passed (or --help)
+  1  Gate failure, invalid input, or security violation
+
+Examples:
+  ./core/qa-11x-ci-runner.sh --tier enterprise --export-format summary
+  ./core/qa-11x-ci-runner.sh --mutation-summary .agents/.cache/mutation_summary.json
 EOF
 }
 
@@ -96,6 +106,10 @@ parse_args() {
         ;;
       --openvex-file)
         INPUT_OPENVEX_FILE="${2:?missing value for --openvex-file}"
+        shift 2
+        ;;
+      --mutation-summary)
+        INPUT_MUTATION_SUMMARY_FILE="${2:?missing value for --mutation-summary}"
         shift 2
         ;;
       --help | -h)
@@ -612,6 +626,10 @@ discover_metrics_paths() {
   if [ -z "${JUNIT_FILE_PATH}" ] && [ -s ".agents/.cache/coverage/junit.xml" ] && [ ! -L ".agents/.cache/coverage/junit.xml" ]; then
     JUNIT_FILE_PATH=".agents/.cache/coverage/junit.xml"
   fi
+  MUTATION_SUMMARY_PATH="${INPUT_MUTATION_SUMMARY_FILE}"
+  if [ -z "${MUTATION_SUMMARY_PATH}" ] && [ -s ".agents/.cache/mutation_summary.json" ] && [ ! -L ".agents/.cache/mutation_summary.json" ]; then
+    MUTATION_SUMMARY_PATH=".agents/.cache/mutation_summary.json"
+  fi
 }
 
 export_native_sarif_reports() {
@@ -722,6 +740,9 @@ write_gate_verdict() {
   fi
   if [ -n "${JUNIT_FILE_PATH}" ]; then
     metric_args+=(--junit "${JUNIT_FILE_PATH}")
+  fi
+  if [ -n "${MUTATION_SUMMARY_PATH}" ]; then
+    metric_args+=(--mutation-summary "${MUTATION_SUMMARY_PATH}")
   fi
   run_sarif_converter --emit-ci-result .agents/artifacts/ci_gate_result.json "${metric_args[@]}"
   if [ "${#metric_args[@]}" -gt 0 ] && [ ! -s ".agents/artifacts/sarif-summary.md" ]; then

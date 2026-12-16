@@ -11,6 +11,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-16
+
+### Added
+- **Consumer-First (`I1`) Additive Mutation Summary Emission (Step 20B):**
+  - Extended `schemas/ci-gate-result.v1.schema.json` (`schema_version: "1.0.0"`) with strictly optional properties `mutation_msi_pct` (`number | null`, `0..100`) and `mutation_mode` (`"full" | "incremental" | null`).
+  - Added pure Python 3.15 stdlib `MutationSummary` and `parse_mutation_summary()` in `core/_coverage_reports.py` (with `--mutation-summary` flag in `core/sarif_to_ci.py` and `core/qa-11x-ci-runner.sh` auto-discovering `.agents/.cache/mutation_summary.json` per `I8`), emitting `mutation_msi_pct` & `mutation_mode` ONLY when present and valid (preserving `100%` `v1.0.0` parity when absent or skipped).
+  - Verified transparent multi-SARIF ingestion of Wave 5 zero-snippet `squawk-migrations.sarif` and `opengrep.sarif` reports alongside `qa-11x-audit.sarif`.
+  - Rotated pinned `sinfallas/base-python-uv:3.15` digests across all adapters, templates, runner, and fixtures to `@sha256:b7b2fe03...` (`squawk`/`cosign`/`zizmor`), bumped version to `1.1.0`, and certified (`55/55` Pytest `99.64%` branch cov, `8/8` BATS `97.22%` kcov, `3/3` provider lab, `tests/lab/verify_lab.py` `0.03s` Zero-Footprint).
+
 ## [1.0.0] - 2026-12-15
 
 ### Added

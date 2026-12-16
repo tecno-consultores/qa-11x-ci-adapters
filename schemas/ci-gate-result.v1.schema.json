@@ -60,6 +60,8 @@
         "errors": { "type": "integer", "minimum": 0 },
         "skipped": { "type": "integer", "minimum": 0 }
       }
-    }
+    },
+    "mutation_msi_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+    "mutation_mode": { "type": ["string", "null"], "enum": ["full", "incremental", null] }
   }
 }

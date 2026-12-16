@@ -12,7 +12,7 @@ setup() {
   WORK_REPO="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${FAKE_BIN}" "${WORK_REPO}"
 
-  PINNED_PY="sinfallas/base-python-uv:3.15@sha256:af07117bff4fe45e86f38e474ad16b45c8fd7e20b07952d1ec6d9d8a85b78653"
+  PINNED_PY="sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7"
   PINNED_NODE="sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9"
   PINNED_GRAPHIFY="sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
 
@@ -551,4 +551,28 @@ EOF
   assert_output --partial '"provider": "local"'
   assert_output --partial '"blast_plan_tier": "full-regression"'
   assert_output --partial '"verdict": "SKIPPED"'
+}
+
+@test "Step 20B: auto-discovers .agents/.cache/mutation_summary.json and supports --mutation-summary" {
+  local mut_repo="${BATS_TEST_TMPDIR}/mut_repo"
+  mkdir -p "${mut_repo}/.agents/.cache"
+  git -C "${mut_repo}" init -b main >/dev/null 2>&1
+  printf '{"schema_version":"1.0","mutation_mode":"incremental","mutation_msi_pct":91.5,"status":"PASSED"}\n' \
+    >"${mut_repo}/.agents/.cache/mutation_summary.json"
+
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 \
+    bash -c "cd '${mut_repo}' && bash '${RUNNER}' --tier enterprise"
+  assert_success
+  run cat "${mut_repo}/.agents/artifacts/ci_gate_result.json"
+  assert_output --partial '"mutation_msi_pct": 91.5'
+  assert_output --partial '"mutation_mode": "incremental"'
+
+  printf '{"schema_version":"1.0","mutation_mode":"full","mutation_msi_pct":84.2,"status":"PASSED"}\n' \
+    >"${mut_repo}/custom-mut.json"
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 \
+    bash -c "cd '${mut_repo}' && bash '${RUNNER}' --tier enterprise --mutation-summary custom-mut.json"
+  assert_success
+  run cat "${mut_repo}/.agents/artifacts/ci_gate_result.json"
+  assert_output --partial '"mutation_msi_pct": 84.2'
+  assert_output --partial '"mutation_mode": "full"'
 }

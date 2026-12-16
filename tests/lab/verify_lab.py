@@ -18,6 +18,7 @@ from pathlib import Path
 
 from core.sarif_to_ci import (
     ADAPTERS_VERSION,
+    MutationSummary,
     SarifValidationError,
     build_ci_gate_result,
     compute_fallback_attestation_sha,
@@ -26,6 +27,7 @@ from core.sarif_to_ci import (
     merge_sarif_documents,
     parse_coverage_file,
     parse_junit_xml,
+    parse_mutation_summary,
     parse_sarif_document,
     to_azure_annotations,
     to_bitbucket_insights,
@@ -138,6 +140,27 @@ def _verify_nominal_metrics_and_r1(work_dir: Path) -> None:
     )
     _require(gate_payload["schema_version"] == "1.0.0", "ci_gate_result must be schema 1.0.0")
     _require("coverage" in gate_payload and "tests" in gate_payload, "Missing metrics in gate JSON")
+    _require("mutation_msi_pct" not in gate_payload, "Mutation fields must omit when absent")
+
+    mut_file = work_dir / "mutation_summary.json"
+    mut_file.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "mutation_mode": "incremental",
+                "mutation_msi_pct": 88.25,
+                "status": "PASSED",
+            }
+        ),
+        encoding="utf-8",
+    )
+    mut_summary = parse_mutation_summary(mut_file)
+    _require(mut_summary == MutationSummary(88.25, "incremental"), "Mutation summary mismatch")
+    gate_with_mut = build_ci_gate_result(
+        {"QA_GATE_VERDICT": "PASS", "QA_GATE_EXIT_CODE": "0"}, mutation=mut_summary
+    )
+    _require(gate_with_mut["mutation_msi_pct"] == 88.25, "Missing mutation_msi_pct in gate JSON")
+    _require(gate_with_mut["mutation_mode"] == "incremental", "Missing mutation_mode in gate JSON")
     parsed = parse_sarif_document(load_strict_json((nom / "qa-11x-r6.sarif").read_text("utf-8")))
     md = to_summary_markdown(parsed, coverage=cob, tests=junit)
     _require("#### Coverage & Test Summary" in md and "Lines `97.00%`" in md, "Missing metrics MD")
