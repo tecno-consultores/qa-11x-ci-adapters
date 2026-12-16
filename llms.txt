@@ -1,0 +1,24 @@
+# qa-11x-ci-adapters (AI Agent Reference)
+
+> Verification-only CI/CD adapters mirroring `.github/actions/qa-11x-pr-check` across GitLab CI Components, Azure DevOps, Bitbucket Pipelines, Forgejo/Gitea, and GitHub Actions (`MIT`, `tier: enterprise`, Python 3.15 pure stdlib + Bash).
+
+## Shared Core Entrypoints (`core/`, `100755`)
+- `./core/qa-11x-ci-runner.sh [options]` — Shared Rule Zero Docker runner executing proportional QA-11X PR gates and emitting `.agents/artifacts/ci_gate_result.json` (`schema_version: "1.0.0"`):
+  - Flags: `--tier <auto|starter|standard|enterprise>`, `--lang <auto|en|es>`, `--base-ref <ref>`, `--working-directory <rel>`, `--python-image <img@sha256>`, `--node-image <img@sha256>`, `--graphify-image <img@sha256>`, `--event <pull_request|push|schedule|workflow_dispatch>`, `--export-format <auto|none|gitlab|bitbucket|summary>`, `--coverage-file <rel>`, `--junit-file <rel>`, `--openvex-file <rel>`, `--help`.
+- `python3 core/sarif_to_ci.py` — Pure Python 3.15 stdlib SARIF 2.1.0 converter (`R6` 4-level severity precedence, `SEC-06` redaction, GitLab Code Quality / Bitbucket / Markdown summary + `--json`).
+- `python3 core/validate_adapters.py [--json]` — Static policy auditor enforcing verification-only invariants across `templates/`, `azure-pipelines/`, `bitbucket/`, `forgejo/`, and `.github/workflows/`.
+
+## Exit Codes & Contracts
+- Exit codes: `0` PASS, `1` blocking gate / policy violation, `2` CLI / schema / `SEC-PATH-01` error.
+- Schema: `schemas/ci-gate-result.v1.schema.json` (`schema_version: "1.0.0"`, consumed by `qa-11x-hub` `POST /api/v1/ingest/ci-gate` and `qa-11x-ui`).
+- Thin declarative wrappers: `templates/` (GitLab), `azure-pipelines/`, `bitbucket/`, `forgejo/`.
+
+## Offline QA & Embedded Lab (Rule Zero Docker)
+- `make qa-all` — Ruff (`C901 <= 5`), `mypy --strict`, Bandit, Pytest (`>= 95%` branch), ShellCheck, shfmt, BATS/kcov (`>= 95%`), adapter validation.
+- `make qa-lab` — Embedded trimodal offline lab (`tests/lab/`, `< 60s`, `--network none`, Zero-Footprint).
+
+## Non-Negotiable Invariants & Human Docs
+- **Strict Verification-Only:** NEVER add deploy, `git push`, `npm`/`pnpm` publish, `.deb` build, tag creation, or write permissions to any adapter or workflow.
+- **Zero External Python Deps:** `core/*.py` must stay pure Python 3.15 stdlib (`CC <= 5`, `mypy --strict`).
+- **Executable Mode (`QA-GIT-MODE-01`):** Scripts with shebang under `core/` or `scripts/` MUST stay `100755`.
+- Human docs: `README.md`, `README.es.md`, `TESTING.md`, `TESTING.es.md`, `ROADMAP.md`, `ROADMAP.es.md`, `AGENTS.md`.
