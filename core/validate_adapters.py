@@ -5,16 +5,21 @@
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import sys
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
+from core._adapter_output import (
+    DEFAULT_JSON_LIMIT,
+    _format_findings,
+)
+from core._adapter_output import (
+    _format_json_findings as _format_json_findings,
+)
 from core._adapter_rules import (
     check_action_ref_pinning,
     check_checkout_persist_credentials,
@@ -384,57 +389,6 @@ def discover_adapter_files(root: Path) -> list[Path]:
     return sorted(set(discovered))
 
 
-_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-DEFAULT_JSON_LIMIT = 20
-
-
-def _strip_ansi_obj(value: Any) -> Any:
-    if isinstance(value, str):
-        return _ANSI_RE.sub("", value)
-    if isinstance(value, dict):
-        return {k: _strip_ansi_obj(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_strip_ansi_obj(item) for item in value]
-    return value
-
-
-def _format_json_findings(
-    findings: Sequence[AuditFinding],
-    *,
-    limit: int = DEFAULT_JSON_LIMIT,
-    full: bool = False,
-) -> str:
-    items = [asdict(item) for item in findings]
-    truncated = not full and limit > 0 and len(items) > limit
-    visible = items[:limit] if truncated else items
-    payload: dict[str, Any] = {
-        "status": "FAIL" if findings else "PASS",
-        "count": len(findings),
-        "findings": visible,
-    }
-    if truncated:
-        payload["truncated"] = True
-        payload["remaining"] = len(items) - limit
-    cleaned = _strip_ansi_obj(payload)
-    raw = json.dumps(cleaned, separators=(",", ":"), ensure_ascii=False)
-    return _ANSI_RE.sub("", raw) + "\n"
-
-
-def _format_findings(
-    findings: Sequence[AuditFinding],
-    output_format: str,
-    *,
-    limit: int = DEFAULT_JSON_LIMIT,
-    full: bool = False,
-) -> str:
-    if output_format == "json":
-        return _format_json_findings(findings, limit=limit, full=full)
-    if not findings:
-        return "✔ [validate_adapters] All CI adapters passed Verification-Only & security checks (0 findings).\n"
-    rows = [f"{item.file}:{item.line} [{item.rule_id}] {item.message}" for item in findings]
-    return "\n".join(rows) + "\n"
-
-
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Audit QA-11X CI adapters for zizmor security, schema, and Verification-Only."
@@ -501,9 +455,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stderr.write(f"ERROR: {exc}\n")
         return 1
     fmt = "json" if args.json else args.format
-    sys.stdout.write(
-        _format_findings(findings, fmt, limit=int(args.limit), full=bool(args.full))
-    )
+    sys.stdout.write(_format_findings(findings, fmt, limit=int(args.limit), full=bool(args.full)))
     return 1 if findings else 0
 
 

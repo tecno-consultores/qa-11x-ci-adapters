@@ -247,8 +247,8 @@ def _verify_token_economy() -> None:
     import contextlib
     import io
 
-    from validate_adapters import AuditFinding, _format_json_findings
-    from validate_adapters import main as va_main
+    from core.validate_adapters import AuditFinding, _format_json_findings
+    from core.validate_adapters import main as va_main
 
     _require((REPO_ROOT / "llms.txt").stat().st_size <= 4096, "llms.txt exceeds 4096 B")
     _require((REPO_ROOT / "AGENTS.md").stat().st_size <= 8192, "AGENTS.md exceeds 8192 B")
