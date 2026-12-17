@@ -26,8 +26,8 @@ dist/
 *.egg-info/
 .coverage
 .coverage.*
-coverage.xml
-junit.xml
+/coverage.xml
+/junit.xml
 htmlcov/
 **/htmlcov/
 .pytest_cache/

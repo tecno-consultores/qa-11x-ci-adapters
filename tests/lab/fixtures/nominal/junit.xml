@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="qa-11x-ci-adapters" tests="42" failures="0" errors="0" skipped="1"/>
+</testsuites>
