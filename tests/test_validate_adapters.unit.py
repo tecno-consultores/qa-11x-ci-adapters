@@ -396,3 +396,32 @@ def test_req_008_enterprise_governance_config_and_calm_model() -> None:
     assert len(calm["nodes"]) >= 5
     assert len(calm["relationships"]) >= 4
     assert "verification-only-boundary" in calm["controls"]
+
+
+def test_mandate5_compact_bounded_ansi_free_json(capsys: pytest.CaptureFixture[str]) -> None:
+    """QA-AI-TOKEN-ECON-01: compact ANSI-free JSON, PASS<=2KB, bounded FAIL<=8KB, --full."""
+    from core.validate_adapters import AuditFinding, _format_json_findings
+
+    assert main(["--root", str(REPO_ROOT), "--json"]) == 0
+    pass_raw = capsys.readouterr().out.strip()
+    assert "\n" not in pass_raw
+    assert "\x1b[" not in pass_raw
+    assert len(pass_raw.encode("utf-8")) <= 2048
+
+    many = [
+        AuditFinding(file=f"w{i}.yml", line=1, rule_id="R1", message="\x1b[31mbad\x1b[0m")
+        for i in range(30)
+    ]
+    raw_fail = _format_json_findings(many, limit=10, full=False).strip()
+    assert "\n" not in raw_fail
+    assert "\x1b[" not in raw_fail
+    assert len(raw_fail.encode("utf-8")) <= 8192
+    doc = json.loads(raw_fail)
+    assert doc["truncated"] is True
+    assert doc["remaining"] == 20
+    assert len(doc["findings"]) == 10
+    assert doc["findings"][0]["message"] == "bad"
+
+    full_doc = json.loads(_format_json_findings(many, limit=10, full=True))
+    assert "truncated" not in full_doc
+    assert len(full_doc["findings"]) == 30

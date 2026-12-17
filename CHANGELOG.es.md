@@ -11,6 +11,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Añadido
+- **Mandato #5 — Economía Estricta de Tokens para Agentes IA (`QA-AI-TOKEN-ECON-01`, `core/validate_adapters.py`, `tests/lab/verify_lab.py`):**
+  - Migrada la salida JSON stdout de `validate_adapters.py` (`--format json` / `--json`) a JSON compacto minificado libre de ANSI (`PASS <= 2 KB`) con truncamiento acotado de `findings` (`--limit` por defecto `20`, opt-in `--full`, `truncated: true`, `remaining: N`, `FAIL <= 8 KB`).
+  - Añadidas aserciones offline `QA-AI-TOKEN-ECON-01` (`PASS <= 2 KB`, `FAIL` masivo `<= 8 KB`, `0` ANSI, `llms.txt <= 4 KB`, `AGENTS.md <= 8 KB`) en `tests/lab/verify_lab.py`.
+
 ## [1.1.0] - 2026-12-16
 
 ### Añadido

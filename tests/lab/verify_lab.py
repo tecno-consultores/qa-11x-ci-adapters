@@ -242,6 +242,43 @@ def _verify_mutants() -> None:
     _require(len(r6_parsed.findings) == 1 and r6_parsed.findings[0].severity == "HIGH", "R6 fail")
 
 
+def _verify_token_economy() -> None:
+    """REQ-001/004: verify QA-AI-TOKEN-ECON-01 compact ANSI-free JSON, bounded FAIL, doc budgets."""
+    import contextlib
+    import io
+
+    from validate_adapters import AuditFinding, _format_json_findings
+    from validate_adapters import main as va_main
+
+    _require((REPO_ROOT / "llms.txt").stat().st_size <= 4096, "llms.txt exceeds 4096 B")
+    _require((REPO_ROOT / "AGENTS.md").stat().st_size <= 8192, "AGENTS.md exceeds 8192 B")
+
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc_pass = va_main(["--root", str(REPO_ROOT), "--json"])
+    pass_raw = buf.getvalue().strip()
+    _require(rc_pass == 0, "PASS validate_adapters --json returned non-zero")
+    _require("\n" not in pass_raw and "\x1b[" not in pass_raw, "PASS JSON not compact/ANSI-free")
+    _require(len(pass_raw.encode("utf-8")) <= 2048, "PASS --json exceeded 2048 B")
+
+    massive = [
+        AuditFinding(
+            file=f"wf-{i:03d}.yml",
+            line=i + 1,
+            rule_id="ADAPTER-VERIFY-ONLY",
+            message="\x1b[31mForbidden push\x1b[0m",
+        )
+        for i in range(40)
+    ]
+    fail_raw = _format_json_findings(massive, limit=15, full=False).strip()
+    _require("\n" not in fail_raw and "\x1b[" not in fail_raw, "FAIL JSON not compact/ANSI-free")
+    _require(len(fail_raw.encode("utf-8")) <= 8192, "Massive FAIL --json exceeded 8192 B")
+    fail_doc = json.loads(fail_raw)
+    _require(fail_doc.get("truncated") is True, "Massive FAIL missing truncated=true")
+    _require(fail_doc.get("remaining") == 25, "Massive FAIL wrong remaining")
+    _require(len(fail_doc.get("findings", [])) == 15, "Massive FAIL wrong capped length")
+
+
 def main() -> int:
     """Execute full offline embedded lab asserting < 60s budget and Zero-Footprint."""
     started = time.monotonic()
@@ -253,11 +290,14 @@ def main() -> int:
         _verify_degraded()
         _verify_live_repo()
         _verify_mutants()
+        _verify_token_economy()
     after = _snapshot_tree(REPO_ROOT)
     elapsed = time.monotonic() - started
     _require(before == after, "Zero-Footprint violation: repository tree mutated during lab")
     _require(elapsed < MAX_RUNTIME_SECONDS, f"Lab exceeded {MAX_RUNTIME_SECONDS}s: {elapsed:.2f}s")
-    print(f"✅ [qa-lab] Python embedded lab passed (Zero-Footprint, {elapsed:.2f}s < 60s).")
+    print(
+        f"✅ [qa-lab] Python embedded lab+token-econ passed (Zero-Footprint, {elapsed:.2f}s < 60s)."
+    )
     return 0
 
 
