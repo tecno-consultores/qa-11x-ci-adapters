@@ -47,6 +47,9 @@ parameters:
   - name: offline
     type: string
     default: "0"
+  - name: cosignBundle
+    type: string
+    default: ""
   - name: emitAnnotations
     type: string
     default: "true"
@@ -106,6 +109,7 @@ stages:
               QA_RUNNER_PATH: ${{ parameters.runnerPath }}
               QA_ADAPTERS_DIR: "$(Pipeline.Workspace)/_qa11x_adapters"
               QA_OFFLINE: ${{ parameters.offline }}
+              QA11X_COSIGN_BUNDLE: ${{ parameters.cosignBundle }}
               QA_EMIT_ANNOTATIONS: ${{ parameters.emitAnnotations }}
               QA_EXPORT_FORMAT: summary
               QA_MAX_CONCURRENT_CONTAINERS: "1"
@@ -134,7 +138,7 @@ stages:
               summaryFileLocation: ${{ parameters.coverageSummaryFile }}
 
           - task: PublishPipelineArtifact@1
-            displayName: "Publish PR_VERDICT.md and ci_gate_result.json"
+            displayName: "Publish PR_VERDICT.md, ci_gate_result.json, and attestation sidecars"
             condition: always()
             inputs:
               targetPath: ".agents/artifacts"

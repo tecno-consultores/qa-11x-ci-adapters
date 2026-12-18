@@ -59,6 +59,9 @@ spec:
     offline:
       default: "0"
       description: "Set to '1' to enforce strict QA_OFFLINE=1 mode (zero online pnpm dlx calls)."
+    cosign_bundle:
+      default: ""
+      description: "Optional relative path to detached .cosign.bundle sidecar (auto-discovers .agents/artifacts/pr_verdict_attestation.json.cosign.bundle)."
 ---
 qa-11x-gate:
   stage: $[[ inputs.stage ]]
@@ -80,6 +83,7 @@ qa-11x-gate:
     QA_ADAPTERS_REPO_URL: "$[[ inputs.adapters_repo_url ]]"
     QA_ADAPTERS_REF_SHA: "$[[ inputs.adapters_ref_sha ]]"
     QA_OFFLINE: "$[[ inputs.offline ]]"
+    QA11X_COSIGN_BUNDLE: "$[[ inputs.cosign_bundle ]]"
     QA_EXPORT_FORMAT: "gitlab"
   script:
     - |
@@ -122,6 +126,8 @@ qa-11x-gate:
     paths:
       - .agents/artifacts/PR_VERDICT.md
       - .agents/artifacts/ci_gate_result.json
+      - .agents/artifacts/pr_verdict_attestation.json
+      - .agents/artifacts/pr_verdict_attestation.json.cosign.bundle
       - .agents/artifacts/qa-11x-audit.sarif
       - .agents/artifacts/gl-sast-report.json
       - .agents/artifacts/gl-code-quality-report.json

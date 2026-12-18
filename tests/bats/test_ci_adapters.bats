@@ -21,8 +21,10 @@ setup() {
   unset CI_PIPELINE_SOURCE CI_MERGE_REQUEST_DIFF_BASE_SHA CI_COMMIT_BEFORE_SHA CI_COMMIT_SHA
   unset BUILD_REASON SYSTEM_PULLREQUEST_TARGETBRANCH BITBUCKET_PR_DESTINATION_BRANCH
   unset GITHUB_EVENT_NAME GITHUB_BASE_REF GITHUB_OUTPUT GITHUB_STEP_SUMMARY PR_BASE_SHA PR_HEAD_SHA
-  unset QA_TIER QA_LANG QA_BASE_REF QA_WORKING_DIRECTORY QA_EXPORT_FORMAT QA_EVENT_NAME QA_OFFLINE
-  unset QA_EMIT_ANNOTATIONS QA_COVERAGE_FILE QA_JUNIT_FILE QA_OPENVEX_FILE
+  unset QA_TIER QA_LANG QA_BASE_REF QA_WORKING_DIRECTORY QA_EXPORT_FORMAT QA_EVENT_NAME QA_OFFLINE QA_OUTPUT_JSON
+  unset QA_EMIT_ANNOTATIONS QA_COVERAGE_FILE QA_JUNIT_FILE QA_OPENVEX_FILE QA_MUTATION_SUMMARY_FILE
+  unset QA11X_COSIGN_BUNDLE QA_COSIGN_BUNDLE_FILE QA11X_COSIGN_KEY COSIGN_PASSWORD
+  unset QA_HUB_INGEST_SCRIPT QA_HUB_URL QA_HUB_REPO_SLUG QA_HUB_DRY_RUN HUB_API_TOKEN
   unset INPUT_TIER INPUT_LANG INPUT_BASE_REF INPUT_WORKDIR
 
   # Mock docker executes real container Python/shell payloads locally inside qa-bash container
@@ -110,6 +112,9 @@ case "${remapped[0]}" in
     exit 0
     ;;
   pnpm)
+    if [ -n "${MOCK_PNPM_LOG:-}" ]; then
+      printf '%s\n' "${remapped[*]}" >>"${MOCK_PNPM_LOG}"
+    fi
     if [[ "${remapped[*]}" == *"audit --help"* ]]; then
       exit "${MOCK_PNPM_DLX_OK:-1}"
     fi
@@ -160,7 +165,7 @@ EOF
       "tool": {
         "driver": {
           "name": "QA-11X Audit",
-          "version": "3.20.1",
+          "version": "3.23.1",
           "rules": [
             {
               "id": "SEC-CI-INJECT-01",
@@ -473,18 +478,25 @@ EOF
   : >"${gh_out}"
   : >"${gh_sum}"
 
+  local pnpm_log="${BATS_TEST_TMPDIR}/pnpm_dlx.log"
+  : >"${pnpm_log}"
+
   # First run without Makefile => blast selected targets trigger SKIPPED cleanly
   run env PATH="${FAKE_BIN}:${PATH}" \
     FORGEJO_ACTIONS=true GITHUB_EVENT_NAME=pull_request_target \
     PR_BASE_SHA="${base_sha}" PR_HEAD_SHA="${head_sha}" \
     GITHUB_OUTPUT="${gh_out}" GITHUB_STEP_SUMMARY="${gh_sum}" \
-    MOCK_PNPM_DLX_OK=0 MOCK_SARIF_FIXTURE="${SARIF_FIXTURE}" \
+    MOCK_PNPM_DLX_OK=0 MOCK_PNPM_LOG="${pnpm_log}" MOCK_SARIF_FIXTURE="${SARIF_FIXTURE}" \
     bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --tier enterprise --python-image '${PINNED_PY}' --node-image '${PINNED_NODE}' --graphify-image '${PINNED_GRAPHIFY}' --event pull_request_target"
   assert_success
   assert_output --partial "calm script ok"
   assert_output --partial "certify script ok"
   assert_output --partial "::error file=src/pipeline.yml,line=14"
   assert_output --partial "Selected blast targets"
+
+  run cat "${pnpm_log}"
+  assert_success
+  assert_output --partial "@sinfallas/mcp-qa-11x@3.23.1"
 
   run cat "${gh_out}"
   assert_success
@@ -493,6 +505,7 @@ EOF
   assert_output --partial "estimated-savings-pct=60"
   assert_output --partial "graph=PASS"
   assert_output --partial "verdict=SKIPPED"
+  assert_output --partial "cosign-bundle-present=false"
 
   run cat "${gh_sum}"
   assert_success
@@ -575,4 +588,311 @@ EOF
   run cat "${mut_repo}/.agents/artifacts/ci_gate_result.json"
   assert_output --partial '"mutation_msi_pct": 84.2'
   assert_output --partial '"mutation_mode": "full"'
+}
+
+@test "Step 21 (C-02): propaga .cosign.bundle, QA11X_COSIGN_KEY externa y --hub-ingest-script (positivo + fail-closed)" {
+  local c_repo="${BATS_TEST_TMPDIR}/cosign_repo"
+  mkdir -p "${c_repo}/.agents/scripts" "${c_repo}/.agents/artifacts" "${c_repo}/scripts"
+  init_git_repo "${c_repo}"
+  printf 'x = 1\n' >"${c_repo}/app.py"
+  printf 'qa-lint:\n\t@echo "lint ok"\n' >"${c_repo}/Makefile"
+  git -C "${c_repo}" add app.py Makefile
+  git -C "${c_repo}" commit -m "feat: add app" >/dev/null 2>&1
+
+  # Mock generate_pr_verdict.py emitting R1 attestation + matching SHA-256 .cosign.bundle when QA11X_COSIGN_KEY is set
+  cat >"${c_repo}/.agents/scripts/generate_pr_verdict.py" <<'EOF'
+import base64, hashlib, json, os, pathlib
+att_path = pathlib.Path(".agents/artifacts/pr_verdict_attestation.json")
+att_path.parent.mkdir(parents=True, exist_ok=True)
+core = {"schema_version": 1, "manifest_sha256": None, "verdict": "APTO PARA MERGE"}
+canon = json.dumps(core, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+core["attestation_sha256"] = hashlib.sha256(canon.encode()).hexdigest()
+att_bytes = (json.dumps(core, indent=2) + "\n").encode("utf-8")
+att_path.write_bytes(att_bytes)
+if os.environ.get("QA11X_COSIGN_KEY"):
+    bundle = {
+        "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+        "messageSignature": {
+            "messageDigest": {
+                "algorithm": "SHA2_256",
+                "digest": base64.b64encode(hashlib.sha256(att_bytes).digest()).decode("ascii"),
+            },
+            "signature": base64.b64encode(b"FAKE_TEST_ONLY_COSIGN_SIG").decode("ascii"),
+        },
+    }
+    pathlib.Path(str(att_path) + ".cosign.bundle").write_text(json.dumps(bundle), encoding="utf-8")
+EOF
+
+  # Mock Python Hub ingest client recording forwarded CLI arguments
+  cat >"${c_repo}/scripts/mock_hub_ingest.py" <<'EOF'
+import pathlib, sys
+pathlib.Path("hub_py_args.txt").write_text(" ".join(sys.argv[1:]) + "\n", encoding="utf-8")
+EOF
+
+  # Mock shell Hub ingest wrapper recording forwarded CLI arguments
+  cat >"${c_repo}/scripts/mock-hub-ingest.sh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >hub_sh_args.txt
+EOF
+  chmod +x "${c_repo}/scripts/mock-hub-ingest.sh"
+
+  cp "${SARIF_FIXTURE}" "${c_repo}/.agents/artifacts/qa-11x-audit.sarif"
+
+  # 1. Valid external QA11X_COSIGN_KEY -> generates & auto-discovers .cosign.bundle + forwards --cosign-bundle to Python Hub ingest
+  local ext_key="${BATS_TEST_TMPDIR}/external_cosign.key"
+  printf 'FAKE_TEST_ONLY_KEY_MARKER\n' >"${ext_key}"
+  local gh_out="${BATS_TEST_TMPDIR}/cosign_gh_out.txt"
+  : >"${gh_out}"
+
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 \
+    QA11X_COSIGN_KEY="${ext_key}" GITHUB_OUTPUT="${gh_out}" \
+    QA_HUB_URL="https://hub.example.local" QA_HUB_REPO_SLUG="tecno-consultores/demo" \
+    bash -c "cd '${c_repo}' && bash '${RUNNER}' --tier standard --hub-ingest-script scripts/mock_hub_ingest.py"
+  assert_success
+
+  run cat "${gh_out}"
+  assert_output --partial "cosign-bundle-present=true"
+  assert_output --partial "cosign-bundle-path=.agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
+
+  run cat "${c_repo}/.agents/artifacts/PR_VERDICT.md"
+  assert_output --partial "| Cosign Sidecar | \`present ("
+
+  run cat "${c_repo}/.agents/artifacts/ci_gate_result.json"
+  assert_output --partial ".agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
+
+  run cat "${c_repo}/hub_py_args.txt"
+  assert_output --partial "--cosign-bundle .agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
+  assert_output --partial "--attestation .agents/artifacts/pr_verdict_attestation.json"
+  assert_output --partial "--sarif .agents/artifacts/qa-11x-audit.sarif"
+  assert_output --partial "--metadata .qa-11x.json"
+  assert_output --partial "--dry-run"
+
+  # 2. Custom --cosign-bundle staged to canonical path (with empty SARIF exports) + shell Hub ingest without --dry-run
+  cp "${c_repo}/.agents/artifacts/pr_verdict_attestation.json.cosign.bundle" "${c_repo}/custom.cosign.bundle"
+  rm -f "${c_repo}/.agents/artifacts/pr_verdict_attestation.json.cosign.bundle" "${c_repo}/.agents/artifacts/qa-11x-audit.sarif"
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=0 QA_HUB_DRY_RUN=0 MOCK_PNPM_DLX_OK=1 \
+    QA_HUB_URL="https://hub.example.local" QA_HUB_REPO_SLUG="tecno-consultores/demo" \
+    bash -c "cd '${c_repo}' && bash '${RUNNER}' --tier starter --cosign-bundle custom.cosign.bundle --hub-ingest-script scripts/mock-hub-ingest.sh"
+  assert_success
+  [ -s "${c_repo}/.agents/artifacts/pr_verdict_attestation.json.cosign.bundle" ]
+  run cat "${c_repo}/hub_sh_args.txt"
+  assert_output --partial "--cosign-bundle .agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
+  refute_output --partial "--dry-run"
+
+  # 3. Negative SEC-PATH-01 / fail-closed CLI guards
+  run bash -c "cd '${c_repo}' && bash '${RUNNER}' --cosign-bundle ../evil.cosign.bundle"
+  assert_failure 1
+  assert_output --partial "SEC-PATH-01"
+
+  run bash -c "cd '${c_repo}' && bash '${RUNNER}' --hub-ingest-script /etc/passwd"
+  assert_failure 1
+  assert_output --partial "SEC-PATH-01"
+
+  # 4. Missing explicit --cosign-bundle fails closed with verdict=FAIL
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 \
+    bash -c "cd '${c_repo}' && bash '${RUNNER}' --tier starter --cosign-bundle missing.cosign.bundle"
+  assert_failure 1
+  run cat "${c_repo}/.agents/artifacts/ci_gate_result.json"
+  assert_output --partial '"verdict": "FAIL"'
+
+  # 5. Malformed empty messageSignature sidecar auto-discovered fails closed
+  printf '{"messageSignature":{}}\n' >"${c_repo}/.agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 \
+    bash -c "cd '${c_repo}' && bash '${RUNNER}' --tier starter"
+  assert_failure 1
+  run cat "${c_repo}/.agents/artifacts/ci_gate_result.json"
+  assert_output --partial '"verdict": "FAIL"'
+
+  # 6. Symlink target at canonical sidecar path rejected when staging custom --cosign-bundle
+  rm -f "${c_repo}/.agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
+  ln -s "${c_repo}/custom.cosign.bundle" "${c_repo}/.agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 \
+    bash -c "cd '${c_repo}' && bash '${RUNNER}' --tier starter --cosign-bundle custom.cosign.bundle"
+  assert_failure 1
+  assert_output --partial "Symlink forbidden"
+  rm -f "${c_repo}/.agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
+
+  # 7. Missing hub-ingest-script file & missing QA_HUB_URL fail closed
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 \
+    bash -c "cd '${c_repo}' && bash '${RUNNER}' --tier starter --hub-ingest-script scripts/nope.py"
+  assert_failure 1
+  assert_output --partial "Invalid hub-ingest-script"
+
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 \
+    bash -c "cd '${c_repo}' && bash '${RUNNER}' --tier starter --hub-ingest-script scripts/mock_hub_ingest.py"
+  assert_failure 1
+  assert_output --partial "QA_HUB_URL and QA_HUB_REPO_SLUG"
+
+  # 8. QA11X_COSIGN_KEY missing or inside workspace fails closed (SEC-PATH-01 / SEC-06)
+  rm -f "${c_repo}/.agents/artifacts/pr_verdict_attestation.json"
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 QA11X_COSIGN_KEY="${BATS_TEST_TMPDIR}/no_such.key" \
+    bash -c "cd '${c_repo}' && bash '${RUNNER}' --tier starter"
+  assert_failure 1
+  assert_output --partial "Invalid QA11X_COSIGN_KEY"
+
+  printf 'FAKE_IN_REPO_KEY\n' >"${c_repo}/in_repo.key"
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 QA11X_COSIGN_KEY="${c_repo}/in_repo.key" \
+    bash -c "cd '${c_repo}' && bash '${RUNNER}' --tier starter"
+  assert_failure 1
+  assert_output --partial "inside workspace forbidden"
+}
+
+@test "REQ-002 / L-02 (QA-AI-TOKEN-ECON-01): --help documents --json and --json/QA_OUTPUT_JSON emit compact ANSI-free JSON on PASS and FAIL" {
+  run bash "${RUNNER}" --help
+  assert_success
+  assert_output --partial "--json"
+  assert_output --partial "QA_OUTPUT_JSON=1"
+  assert_output --partial "./core/qa-11x-ci-runner.sh --tier standard --json"
+
+  local j_repo="${BATS_TEST_TMPDIR}/json_pass_repo"
+  mkdir -p "${j_repo}/src" "${j_repo}/.agents/artifacts"
+  init_git_repo "${j_repo}"
+  printf 'x = 1\n' >"${j_repo}/src/app.py"
+  printf 'qa-lint:\n\t@echo "qa-lint stdout noise"\n' >"${j_repo}/Makefile"
+  git -C "${j_repo}" add src/app.py Makefile
+  git -C "${j_repo}" commit -m "feat: add app for json pass" >/dev/null 2>&1
+  cp "${SARIF_FIXTURE}" "${j_repo}/.agents/artifacts/qa-11x-audit.sarif"
+
+  # 1. PASS with --json: stdout is 1 compact ANSI-free JSON line <= 2048 B; progress/annotations go to stderr
+  local pass_out="${BATS_TEST_TMPDIR}/json_pass.stdout"
+  local pass_err="${BATS_TEST_TMPDIR}/json_pass.stderr"
+  run env PATH="${FAKE_BIN}:${PATH}" FORGEJO_ACTIONS=true QA_OFFLINE=1 \
+    bash -c 'cd "$1" && bash "$2" --tier standard --export-format summary --json >"$3" 2>"$4"' \
+    _ "${j_repo}" "${RUNNER}" "${pass_out}" "${pass_err}"
+  assert_success
+
+  run /usr/bin/python3 -c '
+import json, pathlib, sys
+raw = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+lines = raw.splitlines()
+assert len(lines) == 1, f"expected 1 stdout line, got {len(lines)}: {raw!r}"
+line = lines[0]
+assert "\x1b" not in line, "ANSI escape leaked into --json stdout"
+assert len(line.encode("utf-8")) <= 2048, f"PASS JSON exceeded 2048 B: {len(line.encode())}"
+def no_dups(pairs):
+    out = {}
+    for k, v in pairs:
+        assert k not in out, f"duplicate key {k}"
+        out[k] = v
+    return out
+d = json.loads(line, object_pairs_hook=no_dups)
+assert d["schema_version"] == "1.0.0"
+assert d["status"] == "PASS"
+assert d["exit_code"] == 0
+assert d["tier"] == "standard"
+assert d["export_format"] == "summary"
+assert d["ci_gate_result_path"] == ".agents/artifacts/ci_gate_result.json"
+assert "remediation" not in d
+assert line == json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+print("JSON_PASS_OK")
+' "${pass_out}"
+  assert_success
+  assert_output --partial "JSON_PASS_OK"
+
+  run cat "${pass_err}"
+  assert_success
+  assert_output --partial "[QA-11X | Provider: forgejo | Tier: standard"
+  assert_output --partial "qa-lint stdout noise"
+  assert_output --partial "::error file=src/pipeline.yml,line=14"
+
+  # 2. PASS with QA_OUTPUT_JSON=1 env var (without --json flag)
+  local env_out="${BATS_TEST_TMPDIR}/json_env.stdout"
+  local env_err="${BATS_TEST_TMPDIR}/json_env.stderr"
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 QA_OUTPUT_JSON=1 \
+    bash -c 'cd "$1" && bash "$2" --tier standard >"$3" 2>"$4"' \
+    _ "${j_repo}" "${RUNNER}" "${env_out}" "${env_err}"
+  assert_success
+
+  run /usr/bin/python3 -c '
+import json, pathlib, sys
+lines = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+assert len(lines) == 1
+line = lines[0]
+assert "\x1b" not in line and len(line.encode("utf-8")) <= 2048
+d = json.loads(line)
+assert d["schema_version"] == "1.0.0" and d["status"] == "PASS" and d["exit_code"] == 0
+assert d["tier"] == "standard" and d["export_format"] == "auto"
+assert d["ci_gate_result_path"] == ".agents/artifacts/ci_gate_result.json"
+assert "remediation" not in d
+print("JSON_ENV_OK")
+' "${env_out}"
+  assert_success
+  assert_output --partial "JSON_ENV_OK"
+
+  run cat "${env_err}"
+  assert_success
+  assert_output --partial "[QA-11X | Provider: local"
+
+  # 3. Runtime FAIL with --json + Azure annotations: stdout stays pure single-line JSON <= 2048 B with remediation
+  local j_fail_repo="${BATS_TEST_TMPDIR}/json_fail_repo"
+  mkdir -p "${j_fail_repo}/node_modules/.bin" "${j_fail_repo}/.agents/artifacts"
+  init_git_repo "${j_fail_repo}"
+  printf '{"name":"json-fail","scripts":{"lint":"eslint ."}}\n' >"${j_fail_repo}/package.json"
+  git -C "${j_fail_repo}" add package.json
+  git -C "${j_fail_repo}" commit -m "feat: add failing package" >/dev/null 2>&1
+  cp "${SARIF_FIXTURE}" "${j_fail_repo}/.agents/artifacts/qa-11x-audit.sarif"
+
+  local fail_out="${BATS_TEST_TMPDIR}/json_fail.stdout"
+  local fail_err="${BATS_TEST_TMPDIR}/json_fail.stderr"
+  run env PATH="${FAKE_BIN}:${PATH}" TF_BUILD=True QA_OFFLINE=1 MOCK_LINT_RC=1 \
+    bash -c 'cd "$1" && bash "$2" --tier standard --export-format summary --json >"$3" 2>"$4"' \
+    _ "${j_fail_repo}" "${RUNNER}" "${fail_out}" "${fail_err}"
+  assert_failure 1
+
+  run /usr/bin/python3 -c '
+import json, pathlib, sys
+lines = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+assert len(lines) == 1, f"expected 1 stdout line on FAIL, got {len(lines)}"
+line = lines[0]
+assert "\x1b" not in line and len(line.encode("utf-8")) <= 2048
+d = json.loads(line)
+assert d["schema_version"] == "1.0.0"
+assert d["status"] == "FAIL"
+assert d["exit_code"] == 1
+assert d["tier"] == "standard"
+assert d["export_format"] == "summary"
+assert d["ci_gate_result_path"] == ".agents/artifacts/ci_gate_result.json"
+assert isinstance(d["remediation"], str) and len(d["remediation"]) > 0
+assert line == json.dumps(d, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+print("JSON_FAIL_OK")
+' "${fail_out}"
+  assert_success
+  assert_output --partial "JSON_FAIL_OK"
+
+  run cat "${fail_err}"
+  assert_success
+  assert_output --partial "[QA-11X | Provider: azure"
+  assert_output --partial "##vso[task.logissue"
+
+  # 4. Early CLI validation FAIL with --json + ANSI/quote/backslash escaping (no ci_gate_result_path)
+  local cli_out="${BATS_TEST_TMPDIR}/json_cli.stdout"
+  local cli_err="${BATS_TEST_TMPDIR}/json_cli.stderr"
+  local evil_tier
+  evil_tier="$(printf 'bad\033[31m"\\')"
+  run env EVIL_TIER="${evil_tier}" \
+    bash -c 'bash "$1" --json --tier "${EVIL_TIER}" >"$2" 2>"$3"' _ "${RUNNER}" "${cli_out}" "${cli_err}"
+  assert_failure 1
+
+  run /usr/bin/python3 -c '
+import json, pathlib, sys
+lines = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+assert len(lines) == 1
+line = lines[0]
+assert "\x1b" not in line and len(line.encode("utf-8")) <= 2048
+d = json.loads(line)
+assert d["schema_version"] == "1.0.0"
+assert d["status"] == "FAIL"
+assert d["exit_code"] == 1
+assert d["tier"] == "bad\"\\"
+assert d["export_format"] == "auto"
+assert "ci_gate_result_path" not in d
+assert isinstance(d["remediation"], str) and "--help" in d["remediation"]
+print("JSON_CLI_FAIL_OK")
+' "${cli_out}"
+  assert_success
+  assert_output --partial "JSON_CLI_FAIL_OK"
+
+  run cat "${cli_err}"
+  assert_success
+  assert_output --partial "ERROR: Unsupported tier"
 }

@@ -425,3 +425,27 @@ def test_mandate5_compact_bounded_ansi_free_json(capsys: pytest.CaptureFixture[s
     full_doc = json.loads(_format_json_findings(many, limit=10, full=True))
     assert "truncated" not in full_doc
     assert len(full_doc["findings"]) == 30
+
+
+def test_c02_runner_pins_3231_and_templates_propagate_cosign_sidecar() -> None:
+    """REQ-001 / REQ-002 (C-02): Runner pins @3.23.1 and all 4 templates wire QA11X_COSIGN_BUNDLE."""
+    runner_text = (REPO_ROOT / "core" / "qa-11x-ci-runner.sh").read_text(encoding="utf-8")
+    assert 'MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.23.1"' in runner_text
+    assert "@sinfallas/mcp-qa-11x@3.20.1" not in runner_text
+
+    for rel in (
+        "templates/qa-11x-gate/template.yml",
+        "azure-pipelines/qa-11x-gate.yml",
+        "bitbucket/qa-11x-gate.yml",
+        "forgejo/qa-11x-gate/action.yml",
+    ):
+        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        assert "QA11X_COSIGN_BUNDLE" in text
+
+    gitlab_text = (REPO_ROOT / "templates" / "qa-11x-gate" / "template.yml").read_text("utf-8")
+    assert "pr_verdict_attestation.json.cosign.bundle" in gitlab_text
+    bb_text = (REPO_ROOT / "bitbucket" / "qa-11x-gate.yml").read_text("utf-8")
+    assert "pr_verdict_attestation.json.cosign.bundle" in bb_text
+    forgejo_text = (REPO_ROOT / "forgejo" / "qa-11x-gate" / "action.yml").read_text("utf-8")
+    assert "cosign-bundle-present:" in forgejo_text
+    assert "cosign-bundle-path:" in forgejo_text

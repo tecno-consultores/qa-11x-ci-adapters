@@ -13,7 +13,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 DEFAULT_PYTHON_IMAGE="sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7"
 DEFAULT_NODE_IMAGE="sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9"
 DEFAULT_GRAPHIFY_IMAGE="sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
-MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.20.1"
+MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.23.1"
 
 INPUT_TIER="${QA_TIER:-${INPUT_TIER:-auto}}"
 INPUT_LANG="${QA_LANG:-${INPUT_LANG:-auto}}"
@@ -28,6 +28,11 @@ INPUT_COVERAGE_FILE="${QA_COVERAGE_FILE:-}"
 INPUT_JUNIT_FILE="${QA_JUNIT_FILE:-}"
 INPUT_OPENVEX_FILE="${QA_OPENVEX_FILE:-}"
 INPUT_MUTATION_SUMMARY_FILE="${QA_MUTATION_SUMMARY_FILE:-}"
+INPUT_COSIGN_BUNDLE_FILE="${QA11X_COSIGN_BUNDLE:-${QA_COSIGN_BUNDLE_FILE:-}}"
+INPUT_HUB_INGEST_SCRIPT="${QA_HUB_INGEST_SCRIPT:-}"
+QA_OUTPUT_JSON="${QA_OUTPUT_JSON:-0}"
+OUTPUT_JSON="${QA_OUTPUT_JSON}"
+JSON_STDOUT_FD=1
 
 usage() {
   cat <<'EOF'
@@ -45,6 +50,9 @@ Usage: qa-11x-ci-runner.sh [options]
   --junit-file <relative-path>
   --openvex-file <relative-path>
   --mutation-summary <relative-path>
+  --cosign-bundle <relative-path>
+  --hub-ingest-script <relative-path>
+  --json  (or QA_OUTPUT_JSON=1) Emit compact single-line ANSI-free JSON summary on stdout
   --help
 
 Exit codes:
@@ -54,7 +62,42 @@ Exit codes:
 Examples:
   ./core/qa-11x-ci-runner.sh --tier enterprise --export-format summary
   ./core/qa-11x-ci-runner.sh --mutation-summary .agents/.cache/mutation_summary.json
+  ./core/qa-11x-ci-runner.sh --tier standard --json
 EOF
+}
+
+json_escape() {
+  printf '%s' "$1" | sed -E $'s|\x1b\\[[0-9;?]*[ -/]*[@-~]||g' | tr '\r\n\t' '   ' | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+emit_json_summary() {
+  local rc="$1"
+  local tier_val="$2"
+  local ci_result_path="$3"
+  local remediation_msg="${4:-}"
+  local status_val="PASS"
+  local json_body=""
+  if [ "${rc}" -ne 0 ]; then
+    status_val="FAIL"
+  fi
+  if [ -n "${ci_result_path}" ]; then
+    json_body="\"ci_gate_result_path\":\"$(json_escape "${ci_result_path}")\","
+  fi
+  json_body="${json_body}\"exit_code\":${rc},\"export_format\":\"$(json_escape "${EXPORT_FORMAT}")\","
+  if [ "${rc}" -ne 0 ]; then
+    json_body="${json_body}\"remediation\":\"$(json_escape "${remediation_msg:0:512}")\","
+  fi
+  json_body="${json_body}\"schema_version\":\"1.0.0\",\"status\":\"${status_val}\",\"tier\":\"$(json_escape "${tier_val}")\""
+  printf '{%s}\n' "${json_body}" 1>&"${JSON_STDOUT_FD}"
+}
+
+fail_input() {
+  local msg="$1"
+  printf 'ERROR: %s\n' "${msg}" >&2
+  if [ "${OUTPUT_JSON}" = "1" ]; then
+    emit_json_summary 1 "${INPUT_TIER}" "" "${msg} Run ./core/qa-11x-ci-runner.sh --help for valid options."
+  fi
+  exit 1
 }
 
 parse_args() {
@@ -112,13 +155,24 @@ parse_args() {
         INPUT_MUTATION_SUMMARY_FILE="${2:?missing value for --mutation-summary}"
         shift 2
         ;;
+      --cosign-bundle)
+        INPUT_COSIGN_BUNDLE_FILE="${2:?missing value for --cosign-bundle}"
+        shift 2
+        ;;
+      --hub-ingest-script)
+        INPUT_HUB_INGEST_SCRIPT="${2:?missing value for --hub-ingest-script}"
+        shift 2
+        ;;
+      --json)
+        OUTPUT_JSON="1"
+        shift
+        ;;
       --help | -h)
         usage
         exit 0
         ;;
       *)
-        printf 'ERROR: Unknown option %s\n' "$1" >&2
-        exit 1
+        fail_input "Unknown option $1"
         ;;
     esac
   done
@@ -129,35 +183,38 @@ validate_git_ref() {
   [[ "${ref}" =~ ^[A-Za-z0-9._/][A-Za-z0-9._/-]*$ ]] && [[ "${ref}" != *".."* ]]
 }
 
+validate_rel_path() {
+  local label="$1"
+  local val="$2"
+  if [[ "${val}" == -* ]] || [[ "${val}" == /* ]] || [[ "${val}" == *".."* ]]; then
+    fail_input "Invalid ${label} '${val}' (SEC-PATH-01)."
+  fi
+}
+
 validate_inputs() {
   case "${INPUT_TIER}" in
     auto | starter | standard | enterprise) ;;
     *)
-      printf "ERROR: Unsupported tier '%s'. Allowed: auto | starter | standard | enterprise.\n" "${INPUT_TIER}" >&2
-      exit 1
+      fail_input "Unsupported tier '${INPUT_TIER}'. Allowed: auto | starter | standard | enterprise."
       ;;
   esac
   case "${INPUT_LANG}" in
     auto | en | es) ;;
     *)
-      printf "ERROR: Unsupported lang '%s'. Allowed: auto | en | es.\n" "${INPUT_LANG}" >&2
-      exit 1
+      fail_input "Unsupported lang '${INPUT_LANG}'. Allowed: auto | en | es."
       ;;
   esac
   case "${EXPORT_FORMAT}" in
     auto | none | gitlab | bitbucket | summary) ;;
     *)
-      printf "ERROR: Unsupported export-format '%s'.\n" "${EXPORT_FORMAT}" >&2
-      exit 1
+      fail_input "Unsupported export-format '${EXPORT_FORMAT}'."
       ;;
   esac
   if ! validate_git_ref "${INPUT_BASE_REF}"; then
-    printf "ERROR: Invalid base-ref '%s'.\n" "${INPUT_BASE_REF}" >&2
-    exit 1
+    fail_input "Invalid base-ref '${INPUT_BASE_REF}'."
   fi
   if [[ "${INPUT_WORKDIR}" == -* ]] || [[ "${INPUT_WORKDIR}" == /* ]] || [[ "${INPUT_WORKDIR}" == *".."* ]] || [ ! -d "${INPUT_WORKDIR}" ] || [ -L "${INPUT_WORKDIR}" ]; then
-    printf "ERROR: Invalid working-directory '%s'.\n" "${INPUT_WORKDIR}" >&2
-    exit 1
+    fail_input "Invalid working-directory '${INPUT_WORKDIR}'."
   fi
   local real_root real_work
   real_root="$(pwd -P)"
@@ -165,14 +222,18 @@ validate_inputs() {
   case "${real_work}" in
     "${real_root}" | "${real_root}/"*) ;;
     *)
-      printf "ERROR: working-directory escapes workspace root: '%s'.\n" "${INPUT_WORKDIR}" >&2
-      exit 1
+      fail_input "working-directory escapes workspace root: '${INPUT_WORKDIR}'."
       ;;
   esac
   local image_re='^[a-z0-9][a-z0-9._/-]*(:[A-Za-z0-9_.-]+)?@sha256:[0-9a-f]{64}$'
   if [[ ! "${INPUT_PYTHON_IMAGE}" =~ ${image_re} ]] || [[ ! "${INPUT_NODE_IMAGE}" =~ ${image_re} ]] || [[ ! "${INPUT_GRAPHIFY_IMAGE}" =~ ${image_re} ]]; then
-    printf 'ERROR: Invalid Docker image specification (expected immutable @sha256:<64-hex> digest).\n' >&2
-    exit 1
+    fail_input "Invalid Docker image specification (expected immutable @sha256:<64-hex> digest)."
+  fi
+  if [ -n "${INPUT_COSIGN_BUNDLE_FILE}" ]; then
+    validate_rel_path "cosign-bundle" "${INPUT_COSIGN_BUNDLE_FILE}"
+  fi
+  if [ -n "${INPUT_HUB_INGEST_SCRIPT}" ]; then
+    validate_rel_path "hub-ingest-script" "${INPUT_HUB_INGEST_SCRIPT}"
   fi
 }
 
@@ -697,6 +758,81 @@ resolve_verdict_sha() {
   printf '%s' "${sha_out}"
 }
 
+resolve_cosign_bundle() {
+  local candidate="${INPUT_COSIGN_BUNDLE_FILE}"
+  local canonical_rel=".agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
+  if [ -z "${candidate}" ]; then
+    if [ -e "${canonical_rel}" ] || [ -L "${canonical_rel}" ]; then
+      candidate="${canonical_rel}"
+    else
+      COSIGN_BUNDLE_PATH=""
+      COSIGN_BUNDLE_PRESENT="false"
+      COSIGN_BUNDLE_SHA=""
+      return 0
+    fi
+  fi
+  local verify_args=(--verify-cosign-bundle "${candidate}")
+  if [ -f ".agents/artifacts/pr_verdict_attestation.json" ] && [ ! -L ".agents/artifacts/pr_verdict_attestation.json" ]; then
+    verify_args+=(--cosign-artifact ".agents/artifacts/pr_verdict_attestation.json")
+  fi
+  local sha_out
+  sha_out="$(run_sarif_converter "${verify_args[@]}")" || return 1
+  COSIGN_BUNDLE_SHA="$(printf '%s' "${sha_out}" | head -n 1)"
+  COSIGN_BUNDLE_PRESENT="true"
+  mkdir -p .agents/artifacts
+  if [ "${candidate}" != "${canonical_rel}" ] && [ "${candidate}" != "./${canonical_rel}" ]; then
+    if [ -L "${canonical_rel}" ]; then
+      printf "ERROR: Symlink forbidden at '%s' (SEC-PATH-01).\n" "${canonical_rel}" >&2
+      return 1
+    fi
+    cp "${candidate}" "${canonical_rel}"
+    chmod 0644 "${canonical_rel}"
+  fi
+  COSIGN_BUNDLE_PATH="${canonical_rel}"
+  if [ -n "${EXPORTED_REPORTS}" ]; then
+    EXPORTED_REPORTS="${EXPORTED_REPORTS},${COSIGN_BUNDLE_PATH}"
+  else
+    EXPORTED_REPORTS="${COSIGN_BUNDLE_PATH}"
+  fi
+}
+
+forward_hub_ingest() {
+  if [ -L "${INPUT_HUB_INGEST_SCRIPT}" ] || [ ! -f "${INPUT_HUB_INGEST_SCRIPT}" ]; then
+    printf "ERROR: Invalid hub-ingest-script '%s' (SEC-PATH-01).\n" "${INPUT_HUB_INGEST_SCRIPT}" >&2
+    return 1
+  fi
+  if [ -z "${QA_HUB_URL:-}" ] || [ -z "${QA_HUB_REPO_SLUG:-}" ]; then
+    printf 'ERROR: QA_HUB_URL and QA_HUB_REPO_SLUG are required with --hub-ingest-script.\n' >&2
+    return 1
+  fi
+  local hub_args=(--hub-url "${QA_HUB_URL}" --repo-slug "${QA_HUB_REPO_SLUG}" --ci-gate ".agents/artifacts/ci_gate_result.json" --strip-snippets)
+  if [ -f ".agents/artifacts/pr_verdict_attestation.json" ]; then
+    hub_args+=(--attestation ".agents/artifacts/pr_verdict_attestation.json")
+  fi
+  if [ -n "${SARIF_PATH}" ] && [ -s "${SARIF_PATH}" ]; then
+    hub_args+=(--sarif "${SARIF_PATH}")
+  fi
+  if [ -f ".qa-11x.json" ]; then
+    hub_args+=(--metadata ".qa-11x.json")
+  fi
+  if [ "${COSIGN_BUNDLE_PRESENT}" = "true" ] && [ -n "${COSIGN_BUNDLE_PATH}" ]; then
+    hub_args+=(--cosign-bundle "${COSIGN_BUNDLE_PATH}")
+  fi
+  local uid_gid work_pwd
+  uid_gid="$(id -u):$(id -g)"
+  work_pwd="$(pwd -P)"
+  local docker_args=(run --rm --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true -u "${uid_gid}" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e HUB_API_TOKEN="${HUB_API_TOKEN:-}" -v "${work_pwd}:/app:ro" -w /app)
+  if [ "${QA_OFFLINE:-0}" = "1" ] || [ "${QA_HUB_DRY_RUN:-0}" = "1" ]; then
+    hub_args+=(--dry-run)
+    docker_args+=(--network none)
+  fi
+  if [[ "${INPUT_HUB_INGEST_SCRIPT}" == *.py ]]; then
+    docker "${docker_args[@]}" "${INPUT_PYTHON_IMAGE}" python3 "${INPUT_HUB_INGEST_SCRIPT}" "${hub_args[@]}"
+  else
+    bash "${INPUT_HUB_INGEST_SCRIPT}" "${hub_args[@]}"
+  fi
+}
+
 write_gate_verdict() {
   local rc=$?
   trap - EXIT
@@ -764,6 +900,9 @@ write_gate_verdict() {
     if [ -n "${verdict_sha}" ]; then
       printf '| PR Verdict SHA-256 | `%s` |\n' "${verdict_sha}"
     fi
+    if [ "${COSIGN_BUNDLE_PRESENT}" = "true" ] && [ -n "${COSIGN_BUNDLE_SHA}" ]; then
+      printf '| Cosign Sidecar | `present (%s)` |\n' "${COSIGN_BUNDLE_SHA}"
+    fi
     printf '| Verdict | **%s** |\n\n' "${verdict}"
     if [ -s ".agents/artifacts/sarif-summary.md" ]; then
       cat .agents/artifacts/sarif-summary.md
@@ -789,7 +928,26 @@ write_gate_verdict() {
       printf 'verdict=%s\n' "${verdict}"
       printf 'sarif-path=%s\n' "${SARIF_PATH}"
       printf 'verdict-sha=%s\n' "${verdict_sha}"
+      printf 'cosign-bundle-present=%s\n' "${COSIGN_BUNDLE_PRESENT}"
+      printf 'cosign-bundle-path=%s\n' "${COSIGN_BUNDLE_PATH}"
+      printf 'cosign-bundle-sha=%s\n' "${COSIGN_BUNDLE_SHA}"
     } >>"${GITHUB_OUTPUT}"
+  fi
+
+  if [ "${rc}" -eq 0 ] && [ -n "${INPUT_HUB_INGEST_SCRIPT}" ]; then
+    forward_hub_ingest || rc=$?
+  fi
+
+  if [ "${OUTPUT_JSON}" = "1" ]; then
+    local ci_result_path=""
+    if [ -f ".agents/artifacts/ci_gate_result.json" ]; then
+      ci_result_path=".agents/artifacts/ci_gate_result.json"
+    fi
+    local remediation_msg=""
+    if [ "${rc}" -ne 0 ]; then
+      remediation_msg="Inspect stderr logs and .agents/artifacts/PR_VERDICT.md, fix failing QA-11X gate, and re-run ./core/qa-11x-ci-runner.sh."
+    fi
+    emit_json_summary "${rc}" "${EFFECTIVE_TIER}" "${ci_result_path}" "${remediation_msg}"
   fi
 
   rm -rf "${GATE_TMP_DIR:-}" 2>/dev/null || true
@@ -799,6 +957,11 @@ write_gate_verdict() {
 main() {
   parse_args "$@"
   validate_inputs
+
+  if [ "${OUTPUT_JSON}" = "1" ]; then
+    exec {JSON_STDOUT_FD}>&1
+    exec 1>&2
+  fi
 
   PROVIDER="$(detect_provider)"
   cd "${INPUT_WORKDIR}"
@@ -823,6 +986,9 @@ main() {
   BLAST_TARGETS=()
   COVERAGE_FILE_PATH=""
   JUNIT_FILE_PATH=""
+  COSIGN_BUNDLE_PATH=""
+  COSIGN_BUNDLE_PRESENT="false"
+  COSIGN_BUNDLE_SHA=""
 
   trap write_gate_verdict EXIT
 
@@ -862,18 +1028,32 @@ main() {
 
   if [ -f ".agents/scripts/generate_pr_verdict.py" ] && [ ! -f ".agents/artifacts/pr_verdict_attestation.json" ]; then
     mkdir -p .agents/artifacts
-    docker run --rm --restart=no --network none --cap-drop=ALL \
-      --security-opt=no-new-privileges:true \
-      -u "$(id -u):$(id -g)" \
-      -e HOME=/tmp \
-      -e PYTHONDONTWRITEBYTECODE=1 \
-      -v "$(pwd):/app" \
-      -w /app \
-      "${INPUT_PYTHON_IMAGE}" \
-      python3 .agents/scripts/generate_pr_verdict.py --workspace /app --report-only >/dev/null 2>&1 || true
+    local verdict_uid verdict_pwd
+    verdict_uid="$(id -u):$(id -g)"
+    verdict_pwd="$(pwd -P)"
+    local verdict_docker_args=(run --rm --restart=no --network none --cap-drop=ALL --security-opt=no-new-privileges:true -u "${verdict_uid}" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e QA11X_ATTESTATION_KEY="${QA11X_ATTESTATION_KEY:-}")
+    if [ -n "${QA11X_COSIGN_KEY:-}" ]; then
+      if [ ! -f "${QA11X_COSIGN_KEY}" ] || [ -L "${QA11X_COSIGN_KEY}" ]; then
+        printf "ERROR: Invalid QA11X_COSIGN_KEY path (SEC-PATH-01).\n" >&2
+        return 1
+      fi
+      local key_dir_real key_real
+      key_dir_real="$(cd "$(dirname "${QA11X_COSIGN_KEY}")" && pwd -P)"
+      key_real="${key_dir_real}/$(basename "${QA11X_COSIGN_KEY}")"
+      case "${key_dir_real}" in
+        "${verdict_pwd}" | "${verdict_pwd}/"*)
+          printf "ERROR: QA11X_COSIGN_KEY inside workspace forbidden (SEC-06).\n" >&2
+          return 1
+          ;;
+      esac
+      verdict_docker_args+=(-e QA11X_COSIGN_KEY=/run/qa11x-cosign.key -e COSIGN_PASSWORD="${COSIGN_PASSWORD:-}" -v "${key_real}:/run/qa11x-cosign.key:ro")
+    fi
+    verdict_docker_args+=(-v "${verdict_pwd}:/app" -w /app "${INPUT_PYTHON_IMAGE}" python3 .agents/scripts/generate_pr_verdict.py --workspace /app --report-only)
+    docker "${verdict_docker_args[@]}" >/dev/null 2>&1 || true
   fi
 
   export_native_sarif_reports "${PROVIDER}"
+  resolve_cosign_bundle
 
   if [ "${SKIPPED_GATES}" -gt 0 ]; then
     FINAL_VERDICT="SKIPPED"

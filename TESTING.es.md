@@ -35,6 +35,8 @@ Todas las cargas de verificación en `qa-11x-ci-adapters` cumplen estrictamente 
   - Audita los `4` adaptadores reales, `.github/workflows/ci.yml` y `docker-compose.qa.yml` (`0` hallazgos) más la paridad offline de digests `fleet.lock.json` (`schema_version: "1.0"`).
   - Pruebas negativas demostrando bloqueo (`exit 1`) de `ADAPTER-VERIFY-ONLY`, `ADAPTER-NPM-FORBIDDEN`, `ADAPTER-TIMEOUT-MISSING`, `ADAPTER-IMAGE-UNPINNED`, `ADAPTER-YAML-DUP-KEY` (mapeos de bloque y flow mappings anidados), `SEC-CI-INJECT-01`, `SEC-CI-ACTION-REF`, `SEC-CI-PR-TARGET-01`, `SEC-CI-ARTIPACKED-01`, `QA-CI-ESCAPE-01`, `QA-DOCKER-LOOP-01` y `ADAPTER-FLEET-DRIFT`.
   - Valida `.qa-11x.json` enterprise v3 y el modelo FINOS CALM `1.2` (`architecture/qa-11x-ci-adapters.calm.json`).
+- **`tests/test_cosign_bundle.unit.py` (`C-02`, `REQ-002`, `REQ-003`):**
+  - Verifica sidecars desacoplados `.cosign.bundle` offline en stdlib puro (enlace de digest `messageSignature` SHA-256/384/512 y enlace JSON `dsseEnvelope`), codificación determinista `X-QA11X-Cosign-Bundle` en base64, metadatos `cosign_bundle_present` y rechazo fail-closed ante archivos faltantes, symlinks, claves privadas, claves duplicadas, sobres vacíos o digests alterados.
 - **`tests/test_mutation_boundaries.unit.py` (`REQ-003`..`REQ-007`):**
   - Pruebas de frontera de alta precisión para flow mappings YAML, OpenVEX, atestaciones `R1`, Cobertura/LCOV/JUnit, contratos exactos de GitLab/Bitbucket/Forgejo/Azure y `QA-DOCKER-LOOP-01`, garantizando `mutmut` offline con MSI `>= 80.0%`.
 
@@ -42,7 +44,7 @@ Todas las cargas de verificación en `qa-11x-ci-adapters` cumplen estrictamente 
 Ejecuta `core/qa-11x-ci-runner.sh` sobre repositorios Git reales temporales simulando los `5` entornos CI (`GITLAB_CI`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`, `FORGEJO_ACTIONS`, `GITHUB_ACTIONS`) más local:
 - Validación estricta `@sha256:<64-hex>` de imágenes Docker en runtime (rechazando tags sin fijar).
 - Fast-path `docs-only` (`~85%` ahorro) y ejecución selectiva de suites desde `select_tests_by_blast_radius.py` (éxito, `exit 20` `SKIPPED` y propagación `exit 1` `FAIL` sin enmascarar).
-- Modo estricto `QA_OFFLINE=1`, `ci_gate_result.json` (`1.0.0`) vía Python stdlib, verificación `R1` y respaldo SHA-256, anotaciones `::error` y `##vso[task.logissue]` + `code-analysis-logs/*.sarif`, métricas Cobertura/JUnit en `PR_VERDICT.md` y guardia `QA-GIT-MODE-01` (`+x` / `100755`).
+- Modo estricto `QA_OFFLINE=1`, fijación `@sinfallas/mcp-qa-11x@3.23.1`, `ci_gate_result.json` (`1.0.0`) vía Python stdlib, verificación `R1` y propagación de sidecar desacoplado `.cosign.bundle` (`--cosign-bundle`, `QA11X_COSIGN_BUNDLE`, `--hub-ingest-script`), anotaciones `::error` y `##vso[task.logissue]` + `code-analysis-logs/*.sarif`, métricas Cobertura/JUnit en `PR_VERDICT.md` y guardia `QA-GIT-MODE-01` (`+x` / `100755`).
 
 ### Laboratorio Embebido Offline (`tests/lab/`)
 Ejecutado vía `make qa-lab` (`< 60s`, `--network none`, verificación SHA-256 Zero-Footprint) sobre `tests/lab/fixtures/{virgin,nominal,degraded}` y `tests/lab/mutants/` (con fixtures intencionales de claves duplicadas nombrados `*.badjson`).

@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from core._coverage_reports import CoverageSummary, TestSummary, render_metrics_markdown
-from core._sarif_security import SarifValidationError
+from core._sarif_security import SarifValidationError, redact_secrets
 from core._version import ADAPTERS_VERSION
 
 GITLAB_SAST_SCHEMA_VERSION = "15.0.7"
@@ -86,8 +86,8 @@ def to_gitlab_sast(parsed: ParsedSarif, timestamp: str | None = None) -> dict[st
         {
             "id": f.fingerprint,
             "category": "sast",
-            "name": f.rule_name,
-            "description": f.message,
+            "name": redact_secrets(f.rule_name),
+            "description": redact_secrets(f.message),
             "severity": GITLAB_SAST_SEVERITY[f.severity],
             "location": {"file": f.file_path, "start_line": f.start_line},
             "identifiers": _build_gitlab_identifiers(f),
@@ -122,7 +122,7 @@ def to_gitlab_codequality(parsed: ParsedSarif) -> list[dict[str, Any]]:
     """Convert parsed SARIF findings to GitLab Code Quality JSON array."""
     return [
         {
-            "description": f"[{f.rule_id}] {f.message}",
+            "description": f"[{f.rule_id}] {redact_secrets(f.message)}",
             "check_name": f.rule_id,
             "fingerprint": f.fingerprint,
             "severity": GITLAB_CQ_SEVERITY[f.severity],
@@ -154,7 +154,7 @@ def to_bitbucket_insights(parsed: ParsedSarif) -> dict[str, Any]:
             "external_id": f.fingerprint[:40],
             "annotation_type": "VULNERABILITY",
             "severity": f.severity,
-            "summary": f"[{f.rule_id}] {f.message}"[:450],
+            "summary": f"[{f.rule_id}] {redact_secrets(f.message)}"[:450],
             "path": f.file_path,
             "line": f.start_line,
             "result": "FAILED" if f.severity in ("CRITICAL", "HIGH") else "PASSED",
@@ -196,10 +196,8 @@ def _append_findings_table(lines: list[str], findings: Sequence[NormalizedFindin
     lines.extend(["", "| Severity | Rule | Location | Message |", "| :--- | :--- | :--- | :--- |"])
     for finding in findings[:SUMMARY_MAX_ROWS]:
         loc = f"`{finding.file_path}:{finding.start_line}`"
-        lines.append(
-            f"| {finding.severity} | `{finding.rule_id}` | {loc} | "
-            f"{_escape_md_cell(finding.message)} |"
-        )
+        safe_msg = _escape_md_cell(redact_secrets(finding.message))
+        lines.append(f"| {finding.severity} | `{finding.rule_id}` | {loc} | {safe_msg} |")
     if len(findings) > SUMMARY_MAX_ROWS:
         omitted = len(findings) - SUMMARY_MAX_ROWS
         lines.append(f"\n_...and {omitted} additional finding(s) omitted from compact summary._")
@@ -253,7 +251,7 @@ def to_forgejo_annotations(parsed: ParsedSarif) -> str:
         cmd = "error" if finding.severity in ("CRITICAL", "HIGH") else "warning"
         file_prop = _escape_gh_prop(finding.file_path)
         title_prop = _escape_gh_prop(f"{finding.rule_id} ({finding.severity})")
-        msg = _escape_gh_msg(finding.message)
+        msg = _escape_gh_msg(redact_secrets(finding.message))
         lines.append(
             f"::{cmd} file={file_prop},line={finding.start_line},title={title_prop}::{msg}"
         )
@@ -277,7 +275,7 @@ def to_azure_annotations(parsed: ParsedSarif) -> str:
         level = "error" if finding.severity in ("CRITICAL", "HIGH") else "warning"
         src = _escape_azure_val(finding.file_path)
         code = _escape_azure_val(finding.rule_id)
-        msg = _escape_azure_val(f"[{finding.severity}] {finding.message}")
+        msg = _escape_azure_val(f"[{finding.severity}] {redact_secrets(finding.message)}")
         lines.append(
             f"##vso[task.logissue type={level};sourcepath={src};"
             f"linenumber={finding.start_line};code={code}]{msg}"

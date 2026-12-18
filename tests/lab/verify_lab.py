@@ -9,18 +9,24 @@ Zero-Footprint immutability under a < 60s offline budget.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 from core.sarif_to_ci import (
     ADAPTERS_VERSION,
+    COSIGN_HEADER_NAME,
     MutationSummary,
+    NormalizedFinding,
+    ParsedSarif,
     SarifValidationError,
     build_ci_gate_result,
+    build_cosign_hub_headers,
     compute_fallback_attestation_sha,
     load_openvex_not_affected,
     load_strict_json,
@@ -35,6 +41,8 @@ from core.sarif_to_ci import (
     to_gitlab_codequality,
     to_gitlab_sast,
     to_summary_markdown,
+    validate_cli_path,
+    verify_cosign_bundle_sidecar,
     verify_pr_verdict_attestation,
 )
 from core.validate_adapters import audit_file, check_fleet_lock_parity, discover_adapter_files
@@ -116,6 +124,7 @@ def _verify_nominal_metrics_and_r1(work_dir: Path) -> None:
     att_file.write_text(json.dumps(sealed, indent=2), encoding="utf-8")
     verified = verify_pr_verdict_attestation(att_file)
     _require(verified.manifest_sha256 is None and len(verified.short_sha) == 12, "R1 null failed")
+    _verify_nominal_cosign(work_dir, att_file)
 
     fallback_sha = compute_fallback_attestation_sha([nom / "qa-11x-r6.sarif"])
     _require(len(fallback_sha) == 64, "Fallback attestation SHA must be 64-hex")
@@ -166,6 +175,84 @@ def _verify_nominal_metrics_and_r1(work_dir: Path) -> None:
     _require("#### Coverage & Test Summary" in md and "Lines `97.00%`" in md, "Missing metrics MD")
 
 
+def _verify_nominal_cosign(work_dir: Path, att_file: Path) -> None:
+    """C-02 nominal: detached .cosign.bundle matches attestation SHA-256 and encodes Hub header."""
+    digest_b64 = base64.b64encode(hashlib.sha256(att_file.read_bytes()).digest()).decode("ascii")
+    bundle_doc = {
+        "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+        "messageSignature": {
+            "messageDigest": {"algorithm": "SHA2_256", "digest": digest_b64},
+            "signature": base64.b64encode(b"FAKE_TEST_ONLY_LAB_SIG").decode("ascii"),
+        },
+    }
+    bundle_file = work_dir / "pr_verdict_attestation.json.cosign.bundle"
+    bundle_file.write_text(json.dumps(bundle_doc, indent=2), encoding="utf-8")
+    res = verify_cosign_bundle_sidecar(bundle_file, artifact_path=att_file)
+    _require(res.cosign_bundle_present and res.algorithm == "SHA2_256", "Cosign sidecar failed")
+    headers = build_cosign_hub_headers(bundle_file, artifact_path=att_file)
+    decoded = json.loads(base64.b64decode(headers[COSIGN_HEADER_NAME]).decode("utf-8"))
+    _require(decoded == bundle_doc, "Cosign Hub header roundtrip mismatch")
+
+
+def _assert_cosign_fails(path: Path, artifact: Path | None = None) -> None:
+    failed = False
+    try:
+        verify_cosign_bundle_sidecar(path, artifact_path=artifact)
+    except SarifValidationError:
+        failed = True
+    _require(failed, f"Degraded Cosign fixture '{path.name}' was not rejected fail-closed")
+
+
+def _verify_degraded_cosign(work_dir: Path) -> None:
+    """C-02 degraded: empty envelope, dup keys, private key leak & digest mismatch fail closed."""
+    att_file = work_dir / "cosign_target.json"
+    att_file.write_text('{"schema_version":1}\n', encoding="utf-8")
+    cases = {
+        "empty_env.cosign.bundle": '{"messageSignature":{}}',
+        "dup_env.cosign.bundle": '{"messageSignature":{},"messageSignature":{}}',
+        "priv_key.cosign.bundle": "-----BEGIN PRIVATE KEY-----\nFAKE\n",
+        "wrong_digest.cosign.bundle": json.dumps(
+            {
+                "messageSignature": {
+                    "messageDigest": {
+                        "algorithm": "SHA2_256",
+                        "digest": base64.b64encode(b"\x00" * 32).decode("ascii"),
+                    },
+                    "signature": "c2ln",
+                }
+            }
+        ),
+    }
+    for name, content in cases.items():
+        bad = work_dir / name
+        bad.write_text(content, encoding="utf-8")
+        target = att_file if name == "wrong_digest.cosign.bundle" else None
+        _assert_cosign_fails(bad, artifact=target)
+
+
+def _assert_mutation_fails(path: Path) -> None:
+    failed = False
+    try:
+        parse_mutation_summary(path)
+    except SarifValidationError:
+        failed = True
+    _require(failed, f"M-06 mutation fixture '{path.name}' was not rejected fail-closed")
+
+
+def _verify_m06_mutation_skipped_rejected(work_dir: Path) -> None:
+    """M-06 fail-closed mutant: mutation_mode='skipped' must be rejected."""
+    for name, msi in (("skipped_null.json", None), ("skipped_msi.json", 88.0)):
+        bad = work_dir / name
+        doc = {
+            "schema_version": "1.0",
+            "mutation_mode": "skipped",
+            "mutation_msi_pct": msi,
+            "status": "SKIPPED",
+        }
+        bad.write_text(json.dumps(doc), encoding="utf-8")
+        _assert_mutation_fails(bad)
+
+
 def _assert_sarif_fails(path: Path) -> None:
     failed = False
     try:
@@ -173,6 +260,117 @@ def _assert_sarif_fails(path: Path) -> None:
     except SarifValidationError:
         failed = True
     _require(failed, f"Degraded fixture '{path.name}' was not rejected fail-closed")
+
+
+def _assert_no_secret_leaks(rendered: str, markers: tuple[str, ...]) -> None:
+    _require("[REDACTED" in rendered, "Expected SEC-06 [REDACTED] marker in rendered output")
+    for marker in markers:
+        _require(marker not in rendered, f"SEC-06 secret marker leaked into output: {marker}")
+
+
+def _verify_h06_sec06_redaction() -> None:
+    """H-06 / SEC-06: verify synthetic secrets in SARIF messages are redacted across all outputs."""
+    secret_msg = (
+        "Secret AKIAFAKETESTONLY1234 "
+        "ghp_FAKE_TEST_ONLY_1234567890 "
+        "postgres://fake_u:FAKE_TEST_ONLY_PG@db.local:5432/app "
+        "Bearer FAKE_TEST_ONLY_BEARER_999 "
+        "Authorization: FAKE_TEST_ONLY_AUTH_999"
+    )
+    markers = (
+        "AKIAFAKETESTONLY1234",
+        "ghp_FAKE_TEST_ONLY_1234567890",
+        "FAKE_TEST_ONLY_PG",
+        "FAKE_TEST_ONLY_BEARER_999",
+        "FAKE_TEST_ONLY_AUTH_999",
+    )
+    sarif_doc: dict[str, Any] = {
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {"driver": {"name": "QA-11X", "version": "3.23.1", "rules": []}},
+                "results": [
+                    {
+                        "ruleId": "SEC-06-LAB",
+                        "level": "error",
+                        "message": {"text": secret_msg},
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": "src/secrets.py"},
+                                    "region": {"startLine": 9},
+                                }
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    parsed = parse_sarif_document(sarif_doc)
+    _assert_no_secret_leaks(parsed.findings[0].message, markers)
+
+    direct = ParsedSarif(
+        tool_name="QA-11X",
+        tool_version="3.23.1",
+        findings=(
+            NormalizedFinding(
+                fingerprint="d" * 64,
+                rule_id="SEC-06-LAB",
+                rule_name="SEC-06-LAB",
+                severity="CRITICAL",
+                message=secret_msg,
+                file_path="src/secrets.py",
+                start_line=9,
+                cwe_ids=("CWE-798",),
+            ),
+        ),
+        suppressed_count=0,
+    )
+    outputs = (
+        json.dumps(to_gitlab_sast(direct, timestamp="2026-12-18T00:00:00")),
+        json.dumps(to_gitlab_codequality(direct)),
+        json.dumps(to_bitbucket_insights(direct)),
+        to_summary_markdown(direct),
+        to_forgejo_annotations(direct),
+        to_azure_annotations(direct),
+    )
+    for rendered in outputs:
+        _assert_no_secret_leaks(rendered, markers)
+
+    gate_json = json.dumps(
+        build_ci_gate_result(
+            {
+                "QA_GATE_EXPORTS": "ghp_FAKE_TEST_ONLY_1234567890",
+                "QA_GATE_VERDICT": "PASS",
+                "QA_GATE_EXIT_CODE": "0",
+            }
+        )
+    )
+    _assert_no_secret_leaks(gate_json, ("ghp_FAKE_TEST_ONLY_1234567890",))
+
+
+def _assert_cli_path_fails(raw_path: str, *, must_exist: bool) -> None:
+    failed = False
+    try:
+        validate_cli_path(raw_path, must_exist=must_exist)
+    except SarifValidationError:
+        failed = True
+    _require(failed, f"SEC-PATH-01 symlink path was not rejected fail-closed: {raw_path}")
+
+
+def _verify_h06_parent_symlinks(work_dir: Path) -> None:
+    """H-06 / SEC-PATH-01: absolute CLI paths with symlinked parent dirs must fail closed."""
+    real_dir = work_dir / "real_h06"
+    real_dir.mkdir()
+    real_file = real_dir / "audit.sarif"
+    real_file.write_text('{"version":"2.1.0","runs":[]}\n', encoding="utf-8")
+    _require(validate_cli_path(str(real_file), must_exist=True) == real_file, "Real path failed")
+
+    link_dir = work_dir / "link_h06"
+    link_dir.symlink_to(real_dir, target_is_directory=True)
+    _assert_cli_path_fails(str(link_dir / "audit.sarif"), must_exist=True)
+    _assert_cli_path_fails(str(link_dir / "nested" / "out.json"), must_exist=False)
 
 
 def _verify_degraded() -> None:
@@ -214,7 +412,13 @@ def _verify_live_repo() -> None:
     _require(live_findings == [], f"Live repo adapters reported findings: {live_findings}")
 
     lock_path = FIXTURES_DIR / "nominal" / "fleet.lock.json"
-    parity_files = [*live_targets, REPO_ROOT / "core" / "qa-11x-ci-runner.sh"]
+    runner_path = REPO_ROOT / "core" / "qa-11x-ci-runner.sh"
+    runner_text = runner_path.read_text(encoding="utf-8")
+    _require(
+        'MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.23.1"' in runner_text,
+        "Runner must pin @sinfallas/mcp-qa-11x@3.23.1 (C-02)",
+    )
+    parity_files = [*live_targets, runner_path]
     parity = check_fleet_lock_parity(REPO_ROOT, lock_path, parity_files)
     _require(parity == [], f"Live repo drifted from nominal fleet.lock.json: {parity}")
 
@@ -288,6 +492,10 @@ def main() -> int:
         _verify_nominal_sarif_and_annotations()
         _verify_nominal_metrics_and_r1(Path(tmp))
         _verify_degraded()
+        _verify_degraded_cosign(Path(tmp))
+        _verify_m06_mutation_skipped_rejected(Path(tmp))
+        _verify_h06_sec06_redaction()
+        _verify_h06_parent_symlinks(Path(tmp))
         _verify_live_repo()
         _verify_mutants()
         _verify_token_economy()

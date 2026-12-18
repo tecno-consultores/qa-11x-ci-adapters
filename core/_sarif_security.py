@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
-"""Security, JSON integrity, SEC-PATH-01, OpenVEX, and R1 attestation helpers."""
+"""Security, JSON integrity, SEC-PATH-01, SEC-06, OpenVEX, and R1 attestation helpers."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
+
+from core._sec06_redactor import redact_secrets as redact_secrets
 
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -81,14 +83,8 @@ def sanitize_artifact_uri(uri: str) -> str:
 
 
 def _check_symlink_chain(candidate: Path, raw_path: str) -> None:
-    if candidate.is_symlink():
-        raise SarifValidationError(f"Symlink path forbidden: '{raw_path}'.")
-    if candidate.is_absolute():
-        return
-    cur = Path(".")
-    for part in candidate.parts:
-        cur = cur / part
-        if cur.is_symlink():
+    for node in (candidate, *candidate.parents):
+        if node.is_symlink():
             raise SarifValidationError(f"Symlink path forbidden: '{raw_path}'.")
 
 

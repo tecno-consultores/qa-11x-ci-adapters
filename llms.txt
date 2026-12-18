@@ -4,8 +4,8 @@
 
 ## Shared Core Entrypoints (`core/`, `100755`)
 - `./core/qa-11x-ci-runner.sh [options]` — Shared Rule Zero Docker runner executing proportional QA-11X PR gates and emitting `.agents/artifacts/ci_gate_result.json` (`schema_version: "1.0.0"`):
-  - Flags: `--tier <auto|starter|standard|enterprise>`, `--lang <auto|en|es>`, `--base-ref <ref>`, `--working-directory <rel>`, `--python-image <img@sha256>`, `--node-image <img@sha256>`, `--graphify-image <img@sha256>`, `--event <pull_request|push|schedule|workflow_dispatch>`, `--export-format <auto|none|gitlab|bitbucket|summary>`, `--coverage-file <rel>`, `--junit-file <rel>`, `--openvex-file <rel>`, `--mutation-summary <rel>` (auto-discovers `.agents/.cache/mutation_summary.json`), `--help`.
-- `python3 core/sarif_to_ci.py` — Pure Python 3.15 stdlib SARIF 2.1.0 converter (`R6` 4-level severity precedence incl. `squawk-migrations.sarif` & `opengrep.sarif`, `SEC-06` redaction, `--mutation-summary`, GitLab/Bitbucket/Markdown outputs).
+  - Flags: `--tier <auto|starter|standard|enterprise>`, `--lang <auto|en|es>`, `--base-ref <ref>`, `--working-directory <rel>`, `--python-image <img@sha256>`, `--node-image <img@sha256>`, `--graphify-image <img@sha256>`, `--event <pull_request|push|schedule|workflow_dispatch>`, `--export-format <auto|none|gitlab|bitbucket|summary>`, `--coverage-file <rel>`, `--junit-file <rel>`, `--openvex-file <rel>`, `--mutation-summary <rel>` (auto-discovers `.agents/.cache/mutation_summary.json`), `--cosign-bundle <rel>` (`QA11X_COSIGN_BUNDLE`, auto-discovers `.agents/artifacts/pr_verdict_attestation.json.cosign.bundle`), `--hub-ingest-script <rel>`, `--help`.
+- `python3 core/sarif_to_ci.py` — Pure Python 3.15 stdlib SARIF 2.1.0 converter (`R6` 4-level severity precedence incl. `squawk-migrations.sarif` & `opengrep.sarif`, `SEC-06` redaction, `--mutation-summary`, `--verify-cosign-bundle`, GitLab/Bitbucket/Markdown outputs).
 - `python3 core/validate_adapters.py [--json]` — Static policy auditor enforcing verification-only invariants across `templates/`, `azure-pipelines/`, `bitbucket/`, `forgejo/`, and `.github/workflows/`.
 
 ## Exit Codes & Contracts

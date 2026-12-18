@@ -142,7 +142,7 @@ def _sample_sarif_doc() -> dict[str, Any]:
                 "tool": {
                     "driver": {
                         "name": "qa-11x-security-audit",
-                        "version": "3.21.0",
+                        "version": "3.23.1",
                         "rules": [
                             {
                                 "id": "STIG-001",
@@ -245,6 +245,18 @@ def test_v100_ci_gate_result_schema_and_hub_compliance_compatibility() -> None:
     assert isinstance(payload["exit_code"], int)
     assert "snippet" not in json.dumps(payload)
 
+    # C-02: detached .cosign.bundle in exports preserves frozen ci-gate-result.v1.schema.json
+    cosign_env = {
+        **env,
+        "QA_GATE_EXPORTS": (
+            ".agents/artifacts/gl-sast-report.json,"
+            ".agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
+        ),
+    }
+    cosign_payload = build_ci_gate_result(cosign_env, coverage=cov, tests=tests)
+    assert validate_schema_instance(cosign_payload, schema) == []
+    assert ".cosign.bundle" in cosign_payload["exports"]
+
 
 def test_v100_schema_validators_fail_closed_on_breaking_mutations() -> None:
     """REQ-004: verify offline JSON Schema validators reject breaking contract mutations."""
@@ -326,7 +338,8 @@ def test_v110_additive_mutation_summary_and_wave5_sarif_ingestion(tmp_path: Path
     assert "88.75%" in md
     assert "N/A" in render_metrics_markdown(None, None, MutationSummary(None, "full"))
 
-    # Skipped mutation summary returns None (omitted cleanly)
+    # M-06: frozen mutation-summary.v1.schema.json allows ONLY "full" | "incremental";
+    # "skipped" MUST fail closed in both parser and ci-gate-result schema.
     skipped_file = tmp_path / "skipped.json"
     skipped_file.write_text(
         json.dumps(
@@ -339,19 +352,27 @@ def test_v110_additive_mutation_summary_and_wave5_sarif_ingestion(tmp_path: Path
         ),
         encoding="utf-8",
     )
-    assert parse_mutation_summary(skipped_file) is None
+    with pytest.raises(SarifValidationError, match="Invalid mutation_mode"):
+        parse_mutation_summary(skipped_file)
+    assert validate_schema_instance({**payload_with_mut, "mutation_mode": "skipped"}, schema)
 
-    # CLI --emit-ci-result with --mutation-summary
+    # CLI --emit-ci-result with --mutation-summary (valid vs rejected "skipped")
     out_gate = tmp_path / "ci_gate_result.json"
     rc = sarif_cli_main(["--emit-ci-result", str(out_gate), "--mutation-summary", str(mut_file)])
     assert rc == 0
     written = json.loads(out_gate.read_text(encoding="utf-8"))
     assert written["mutation_msi_pct"] == 88.75
+    bad_out = tmp_path / "rejected_ci_gate_result.json"
+    rc_bad = sarif_cli_main(
+        ["--emit-ci-result", str(bad_out), "--mutation-summary", str(skipped_file)]
+    )
+    assert rc_bad == 1
 
     # Invalid / out-of-range / malformed mutation summaries fail closed
     bad_docs: tuple[Any, ...] = (
         [],
         {"schema_version": "2.0", "mutation_mode": "full", "mutation_msi_pct": 85.0},
+        {"schema_version": "1.0", "mutation_mode": "skipped", "mutation_msi_pct": 85.0},
         {"schema_version": "1.0", "mutation_mode": "invalid", "mutation_msi_pct": 85.0},
         {"schema_version": "1.0", "mutation_mode": "full", "mutation_msi_pct": True},
         {"schema_version": "1.0", "mutation_mode": "full", "mutation_msi_pct": 150.0},

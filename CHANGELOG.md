@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Wave 5.5 Stabilization (`v1.2.1`, `C-02`, `H-06`, `M-06`, `M-07`, `L-02`):**
+  - Added Producer-First detached `.cosign.bundle` propagation (`core/_cosign_bundle.py`, `--cosign-bundle`, `--hub-ingest-script`, pinned `@sinfallas/mcp-qa-11x@3.23.1`) (`C-02`), aligned SARIF `SEC-06`/`SEC-PATH-01`/`I4`/64-hex redaction (`core/_sec06_redactor.py`) (`H-06`), and aligned `mutation-summary` schema removing `"skipped"` (`M-06`).
+  - Added `--json` (`QA_OUTPUT_JSON=1`) compact ANSI-free output to `core/qa-11x-ci-runner.sh` (`L-02`), upgraded `architecture/qa-11x-ci-adapters.calm.json` to `QA-11X v3.23`, and updated spec traceability (`85/85` Pytest `99.77%`, `13/13` BATS `97.80%` kcov, `qa-lab` `0.06s`, Graphify AST `1,005` nodes / `0` violations).
 - **Mandate #5 — Strict AI Token Economy (`QA-AI-TOKEN-ECON-01`, `core/validate_adapters.py`, `tests/lab/verify_lab.py`):**
   - Switched `validate_adapters.py` JSON stdout (`--format json` / `--json`) to compact minified, ANSI-free output (`PASS <= 2 KB`) with bounded `findings` truncation (`--limit` default `20`, `--full` opt-in, `truncated: true`, `remaining: N`, `FAIL <= 8 KB`).
   - Added automated offline `QA-AI-TOKEN-ECON-01` assertions (`PASS <= 2 KB`, massive `FAIL <= 8 KB`, `0` ANSI, `llms.txt <= 4 KB`, `AGENTS.md <= 8 KB`) to `tests/lab/verify_lab.py`.

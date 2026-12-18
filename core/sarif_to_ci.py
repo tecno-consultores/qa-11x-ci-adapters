@@ -13,6 +13,15 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
+from core._cosign_bundle import (
+    COSIGN_BUNDLE_REL,
+    COSIGN_HEADER_NAME,
+    MAX_COSIGN_BUNDLE_BYTES,
+    CosignBundleVerification,
+    build_cosign_hub_headers,
+    format_cosign_bundle_status,
+    verify_cosign_bundle_sidecar,
+)
 from core._coverage_reports import (
     CoverageSummary,
     MutationSummary,
@@ -51,6 +60,7 @@ from core._sarif_security import (
     compute_fallback_attestation_sha,
     load_openvex_not_affected,
     load_strict_json,
+    redact_secrets,
     sanitize_artifact_uri,
     validate_cli_path,
     verify_pr_verdict_attestation,
@@ -60,13 +70,17 @@ from core._version import ADAPTERS_VERSION
 __all__ = [
     "ADAPTERS_VERSION",
     "BITBUCKET_MAX_ANNOTATIONS",
+    "COSIGN_BUNDLE_REL",
+    "COSIGN_HEADER_NAME",
     "GITLAB_CQ_SEVERITY",
     "GITLAB_SAST_SCHEMA_VERSION",
     "GITLAB_SAST_SEVERITY",
+    "MAX_COSIGN_BUNDLE_BYTES",
     "SARIF_SUPPORTED_VERSION",
     "SEVERITY_RANK",
     "SUMMARY_MAX_ROWS",
     "AttestationVerification",
+    "CosignBundleVerification",
     "CoverageSummary",
     "MutationSummary",
     "NormalizedFinding",
@@ -74,7 +88,9 @@ __all__ = [
     "SarifValidationError",
     "TestSummary",
     "build_ci_gate_result",
+    "build_cosign_hub_headers",
     "compute_fallback_attestation_sha",
+    "format_cosign_bundle_status",
     "load_openvex_not_affected",
     "load_strict_json",
     "main",
@@ -83,6 +99,7 @@ __all__ = [
     "parse_junit_xml",
     "parse_mutation_summary",
     "parse_sarif_document",
+    "redact_secrets",
     "render_metrics_markdown",
     "render_output",
     "sanitize_artifact_uri",
@@ -93,6 +110,7 @@ __all__ = [
     "to_gitlab_sast",
     "to_summary_markdown",
     "validate_cli_path",
+    "verify_cosign_bundle_sidecar",
     "verify_pr_verdict_attestation",
 ]
 
@@ -130,6 +148,26 @@ def _load_optional_metrics(
     return cov, _load_optional_junit(args.junit), _load_optional_mutation(args.mutation_summary)
 
 
+def _format_cosign_output(res: CosignBundleVerification, args: argparse.Namespace) -> str:
+    if args.emit_cosign_header:
+        return f"{res.header_b64}\n"
+    if args.json:
+        return json.dumps(res.to_metadata_dict(), sort_keys=True, separators=(",", ":")) + "\n"
+    return f"{res.short_sha}\n"
+
+
+def _run_cosign_mode(args: argparse.Namespace) -> bool:
+    if not args.verify_cosign_bundle:
+        return False
+    bundle_path = validate_cli_path(args.verify_cosign_bundle, must_exist=True)
+    artifact_path = (
+        validate_cli_path(args.cosign_artifact, must_exist=True) if args.cosign_artifact else None
+    )
+    res = verify_cosign_bundle_sidecar(bundle_path, artifact_path=artifact_path)
+    _write_or_stdout(_format_cosign_output(res, args), args.output)
+    return True
+
+
 def _run_attestation_mode(args: argparse.Namespace) -> bool:
     if args.verify_attestation:
         att_path = validate_cli_path(args.verify_attestation, must_exist=True)
@@ -141,7 +179,7 @@ def _run_attestation_mode(args: argparse.Namespace) -> bool:
         digest = compute_fallback_attestation_sha([Path(p) for p in args.fallback_attestation])
         _write_or_stdout(f"{digest[:12]}\n", args.output)
         return True
-    return False
+    return _run_cosign_mode(args)
 
 
 def _run_auxiliary_mode(
@@ -195,6 +233,24 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Verify pr_verdict_attestation.json read-only.",
     )
     parser.add_argument(
+        "--verify-cosign-bundle",
+        help="Verify detached .cosign.bundle sidecar read-only (C-02 / I1).",
+    )
+    parser.add_argument(
+        "--cosign-artifact",
+        help="Optional target artifact path to verify against --verify-cosign-bundle digest.",
+    )
+    parser.add_argument(
+        "--emit-cosign-header",
+        action="store_true",
+        help="Emit base64 X-QA11X-Cosign-Bundle header value with --verify-cosign-bundle.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit compact ANSI-free JSON metadata with --verify-cosign-bundle.",
+    )
+    parser.add_argument(
         "--fallback-attestation",
         nargs="+",
         help="Compute deterministic read-only fallback SHA-256 over artifact files.",
@@ -230,7 +286,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not _run_auxiliary_mode(args, (cov, tests, mutation)):
             _run_sarif_mode(args, cov, tests)
     except (SarifValidationError, OSError) as exc:
-        sys.stderr.write(f"ERROR: {exc}\n")
+        sys.stderr.write(f"ERROR: {redact_secrets(str(exc))}\n")
         return 1
     return 0
 

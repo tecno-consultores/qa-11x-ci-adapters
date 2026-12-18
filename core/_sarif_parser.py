@@ -14,6 +14,7 @@ from core._sarif_renderers import SEVERITY_RANK, NormalizedFinding, ParsedSarif
 from core._sarif_security import (
     SarifValidationError,
     assert_no_forbidden_source_fields,
+    redact_secrets,
     sanitize_artifact_uri,
 )
 from core._version import ADAPTERS_VERSION
@@ -184,7 +185,8 @@ def _extract_cwes(rule: dict[str, Any]) -> tuple[str, ...]:
 def _extract_message(result: dict[str, Any], rule_id: str) -> str:
     msg = result.get("message")
     text = msg.get("text") if isinstance(msg, dict) else None
-    return text.strip() if isinstance(text, str) and text.strip() else f"Rule {rule_id} violation"
+    cleaned = redact_secrets(text).strip() if isinstance(text, str) else ""
+    return cleaned if cleaned else f"Rule {rule_id} violation"
 
 
 def _resolve_fingerprint(
@@ -201,7 +203,7 @@ def _resolve_fingerprint(
 def _build_finding(result: dict[str, Any], rules: dict[str, dict[str, Any]]) -> NormalizedFinding:
     rule_id = _normalize_nonempty(result.get("ruleId"), "QA-11X-UNKNOWN")
     rule = rules.get(rule_id, {})
-    rule_name = _normalize_nonempty(rule.get("name"), rule_id)
+    rule_name = redact_secrets(_normalize_nonempty(rule.get("name"), rule_id))
     file_path, start_line = _extract_location(result)
     return NormalizedFinding(
         fingerprint=_resolve_fingerprint(result, rule_id, file_path, start_line),

@@ -11,7 +11,12 @@ from typing import Any
 
 import pytest
 
-from core._coverage_reports import parse_cobertura_xml, parse_lcov_info
+from core._coverage_reports import (
+    MutationSummary,
+    parse_cobertura_xml,
+    parse_lcov_info,
+    parse_mutation_summary,
+)
 from core.sarif_to_ci import (
     ADAPTERS_VERSION,
     BITBUCKET_MAX_ANNOTATIONS,
@@ -527,7 +532,7 @@ def test_req_005_adapter_docker_and_fleet_parity_edge_cases(tmp_path: Path) -> N
 def _four_level_parsed() -> ParsedSarif:
     return ParsedSarif(
         tool_name="My--Scan v2!",
-        tool_version="3.20.1",
+        tool_version="3.23.1",
         findings=(
             NormalizedFinding(
                 fingerprint="f" * 44,
@@ -605,7 +610,7 @@ def test_req_003_renderers_exact_gitlab_and_bitbucket_contracts() -> None:
                 "id": "my--scan_v2",
                 "name": "My--Scan v2!",
                 "vendor": {"name": "Tecno Consultores"},
-                "version": "3.20.1",
+                "version": "3.23.1",
             },
             "type": "sast",
             "status": "success",
@@ -849,3 +854,35 @@ def test_req_005_docker_hardening_exact_findings_and_section_reset() -> None:
         ),
         AuditFinding("c.yml", 20, "QA-DOCKER-LOOP-01", msg),
     ]
+
+
+def _write_mut_json(path: Path, payload: dict[str, Any]) -> None:
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_m06_mutation_summary_rejects_skipped_and_enforces_boundaries(tmp_path: Path) -> None:
+    """M-06 / REQ-007: Accepts ONLY full|incremental modes; rejects skipped & bad MSI."""
+    p = tmp_path / "mut.json"
+    base: dict[str, Any] = {"schema_version": "1.0"}
+    _write_mut_json(p, {**base, "mutation_mode": "full", "mutation_msi_pct": 0.0})
+    assert parse_mutation_summary(p) == MutationSummary(msi_pct=0.0, mode="full")
+    _write_mut_json(p, {**base, "mutation_mode": "incremental", "mutation_msi_pct": 100.0})
+    assert parse_mutation_summary(p) == MutationSummary(msi_pct=100.0, mode="incremental")
+    _write_mut_json(p, {**base, "mutation_mode": "full", "mutation_msi_pct": None})
+    assert parse_mutation_summary(p) == MutationSummary(msi_pct=None, mode="full")
+    _write_mut_json(p, {**base, "mutation_mode": "full", "mutation_msi_pct": 88.756})
+    assert parse_mutation_summary(p) == MutationSummary(msi_pct=88.76, mode="full")
+
+    for bad_mode in ("skipped", "SKIPPED", "FULL", "", None, 123):
+        _write_mut_json(p, {**base, "mutation_mode": bad_mode, "mutation_msi_pct": None})
+        with pytest.raises(SarifValidationError, match="Invalid mutation_mode"):
+            parse_mutation_summary(p)
+
+    _write_mut_json(p, {**base, "mutation_mode": "skipped", "mutation_msi_pct": 90.0})
+    with pytest.raises(SarifValidationError, match="Invalid mutation_mode"):
+        parse_mutation_summary(p)
+
+    for bad_msi in (-0.01, 100.01, float("nan"), float("inf"), False, "85"):
+        _write_mut_json(p, {**base, "mutation_mode": "full", "mutation_msi_pct": bad_msi})
+        with pytest.raises(SarifValidationError, match="mutation_msi_pct"):
+            parse_mutation_summary(p)

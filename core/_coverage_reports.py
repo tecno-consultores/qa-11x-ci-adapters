@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from core._sarif_security import SarifValidationError, load_strict_json
+from core._sarif_security import SarifValidationError, load_strict_json, redact_secrets
 
 CI_GATE_RESULT_SCHEMA_VERSION = "1.0.0"
 MUTATION_SUMMARY_SCHEMA_VERSION = "1.0"
@@ -96,15 +96,13 @@ def _validate_msi_pct(raw_msi: Any) -> float | None:
     raise SarifValidationError(f"Out-of-range mutation_msi_pct: {raw_msi!r}.")
 
 
-def _resolve_mutation_mode(raw_mode: Any, msi_pct: float | None) -> str | None:
-    if raw_mode == "skipped" and msi_pct is None:
-        return None
+def _resolve_mutation_mode(raw_mode: Any) -> str:
     if isinstance(raw_mode, str) and raw_mode in _VALID_MUTATION_MODES:
         return raw_mode
     raise SarifValidationError(f"Invalid mutation_mode in mutation_summary.json: {raw_mode!r}.")
 
 
-def parse_mutation_summary(path: Path) -> MutationSummary | None:
+def parse_mutation_summary(path: Path) -> MutationSummary:
     """Parse optional .agents/.cache/mutation_summary.json (schema_version 1.0)."""
     doc = load_strict_json(path.read_text(encoding="utf-8"))
     if not isinstance(doc, dict):
@@ -114,8 +112,8 @@ def parse_mutation_summary(path: Path) -> MutationSummary | None:
             f"Unsupported mutation_summary.json schema_version: {doc.get('schema_version')!r}."
         )
     msi_pct = _validate_msi_pct(doc.get("mutation_msi_pct"))
-    mode = _resolve_mutation_mode(doc.get("mutation_mode"), msi_pct)
-    return MutationSummary(msi_pct=msi_pct, mode=mode) if mode is not None else None
+    mode = _resolve_mutation_mode(doc.get("mutation_mode"))
+    return MutationSummary(msi_pct=msi_pct, mode=mode)
 
 
 def _assert_safe_xml(raw_xml: str) -> str:
@@ -359,9 +357,9 @@ def build_ci_gate_result(
         "estimated_savings_pct": _parse_int_env(env, "QA_GATE_SAVINGS_PCT", 0),
         "graph": env.get("QA_GATE_GRAPH", "SKIPPED"),
         "skipped_gates": _parse_int_env(env, "QA_GATE_SKIPPED_GATES", 0),
-        "sarif_path": env.get("QA_GATE_SARIF_PATH", ""),
-        "verdict_sha": env.get("QA_GATE_VERDICT_SHA", ""),
-        "exports": env.get("QA_GATE_EXPORTS", ""),
+        "sarif_path": redact_secrets(env.get("QA_GATE_SARIF_PATH", "")),
+        "verdict_sha": redact_secrets(env.get("QA_GATE_VERDICT_SHA", "")),
+        "exports": redact_secrets(env.get("QA_GATE_EXPORTS", "")),
         "verdict": env.get("QA_GATE_VERDICT", "FAIL"),
         "exit_code": _parse_int_env(env, "QA_GATE_EXIT_CODE", 1),
     }

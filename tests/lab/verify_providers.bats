@@ -17,8 +17,10 @@ setup() {
   unset CI_PIPELINE_SOURCE CI_MERGE_REQUEST_DIFF_BASE_SHA CI_COMMIT_BEFORE_SHA CI_COMMIT_SHA
   unset BUILD_REASON SYSTEM_PULLREQUEST_TARGETBRANCH BITBUCKET_PR_DESTINATION_BRANCH
   unset GITHUB_EVENT_NAME GITHUB_BASE_REF GITHUB_OUTPUT GITHUB_STEP_SUMMARY PR_BASE_SHA PR_HEAD_SHA
-  unset QA_TIER QA_LANG QA_BASE_REF QA_WORKING_DIRECTORY QA_EXPORT_FORMAT QA_EVENT_NAME QA_OFFLINE
-  unset QA_EMIT_ANNOTATIONS QA_COVERAGE_FILE QA_JUNIT_FILE QA_OPENVEX_FILE
+  unset QA_TIER QA_LANG QA_BASE_REF QA_WORKING_DIRECTORY QA_EXPORT_FORMAT QA_EVENT_NAME QA_OFFLINE QA_OUTPUT_JSON
+  unset QA_EMIT_ANNOTATIONS QA_COVERAGE_FILE QA_JUNIT_FILE QA_OPENVEX_FILE QA_MUTATION_SUMMARY_FILE
+  unset QA11X_COSIGN_BUNDLE QA_COSIGN_BUNDLE_FILE QA11X_COSIGN_KEY COSIGN_PASSWORD
+  unset QA_HUB_INGEST_SCRIPT QA_HUB_URL QA_HUB_REPO_SLUG QA_HUB_DRY_RUN HUB_API_TOKEN
 
   cat >"${FAKE_BIN}/docker" <<'EOF'
 #!/usr/bin/env bash
@@ -131,7 +133,7 @@ init_repo() {
   cp "${FIXTURES_DIR}/nominal/qa-11x-r6.sarif" "${WORK_REPO}/.agents/artifacts/qa-11x-audit.sarif"
   cp "${FIXTURES_DIR}/nominal/cobertura.xml" "${WORK_REPO}/.agents/.cache/coverage/cobertura.xml"
   cp "${FIXTURES_DIR}/nominal/junit.xml" "${WORK_REPO}/.agents/.cache/coverage/junit.xml"
-  /usr/bin/python3 -c 'import hashlib,json,sys; core=json.load(open(sys.argv[1])); canon=json.dumps(core,sort_keys=True,separators=(",",":"),ensure_ascii=False); core["attestation_sha256"]=hashlib.sha256(canon.encode()).hexdigest(); open(sys.argv[2],"w").write(json.dumps(core,indent=2))' \
+  /usr/bin/python3 -c 'import base64,hashlib,json,pathlib,sys; core=json.load(open(sys.argv[1])); canon=json.dumps(core,sort_keys=True,separators=(",",":"),ensure_ascii=False); core["attestation_sha256"]=hashlib.sha256(canon.encode()).hexdigest(); att_bytes=json.dumps(core,indent=2).encode("utf-8"); pathlib.Path(sys.argv[2]).write_bytes(att_bytes); bundle={"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","messageSignature":{"messageDigest":{"algorithm":"SHA2_256","digest":base64.b64encode(hashlib.sha256(att_bytes).digest()).decode("ascii")},"signature":base64.b64encode(b"FAKE_TEST_ONLY_LAB_SIG").decode("ascii")}}; pathlib.Path(sys.argv[2]+".cosign.bundle").write_text(json.dumps(bundle),encoding="utf-8")' \
     "${FIXTURES_DIR}/nominal/pr_verdict_attestation_core.json" \
     "${WORK_REPO}/.agents/artifacts/pr_verdict_attestation.json"
   git -C "${WORK_REPO}" add src/app.py Makefile
@@ -157,13 +159,16 @@ init_repo() {
   assert_success
   [ -s "${WORK_REPO}/.agents/artifacts/bb-code-insights.json" ]
 
-  # 4. Forgejo (::error annotations + GITHUB_OUTPUT)
+  # 4. Forgejo (::error annotations + GITHUB_OUTPUT + Cosign sidecar outputs)
   local gh_out="${BATS_TEST_TMPDIR}/forgejo.out"
   : >"${gh_out}"
   run env PATH="${FAKE_BIN}:${PATH}" FORGEJO_ACTIONS=true GITHUB_OUTPUT="${gh_out}" QA_OFFLINE=1 \
     bash -c "cd '${WORK_REPO}' && bash '${RUNNER}'"
   assert_success
   assert_output --partial "::error file=src/db.py,line=19"
+  run cat "${gh_out}"
+  assert_output --partial "cosign-bundle-present=true"
+  assert_output --partial "cosign-bundle-path=.agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
 
   # 5. GitHub
   run env PATH="${FAKE_BIN}:${PATH}" GITHUB_ACTIONS=true QA_OFFLINE=1 \
@@ -171,7 +176,7 @@ init_repo() {
   assert_success
   assert_output --partial "::error file=src/db.py,line=19"
 
-  run /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema_version"]=="1.0.0" and d["coverage"]["line_pct"]==97.0 and d["tests"]["total"]==42 and len(d["verdict_sha"])==12; print("NOMINAL_5_OK")' \
+  run /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["schema_version"]=="1.0.0" and d["coverage"]["line_pct"]==97.0 and d["tests"]["total"]==42 and len(d["verdict_sha"])==12 and ".cosign.bundle" in d["exports"]; print("NOMINAL_5_OK")' \
     "${WORK_REPO}/.agents/artifacts/ci_gate_result.json"
   assert_success
   assert_output --partial "NOMINAL_5_OK"
@@ -194,4 +199,17 @@ init_repo() {
   run bash "${RUNNER}" --tier invalid-tier
   assert_failure 1
   assert_output --partial "Unsupported tier"
+
+  run bash "${RUNNER}" --cosign-bundle "../escape.cosign.bundle"
+  assert_failure 1
+  assert_output --partial "SEC-PATH-01"
+
+  init_repo "${WORK_REPO}"
+  mkdir -p "${WORK_REPO}/.agents/artifacts"
+  printf '{"messageSignature":{}}\n' >"${WORK_REPO}/.agents/artifacts/pr_verdict_attestation.json.cosign.bundle"
+  run env PATH="${FAKE_BIN}:${PATH}" QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --tier starter"
+  assert_failure 1
+  run cat "${WORK_REPO}/.agents/artifacts/ci_gate_result.json"
+  assert_output --partial '"verdict": "FAIL"'
 }

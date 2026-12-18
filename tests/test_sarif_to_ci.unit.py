@@ -16,6 +16,8 @@ from core._coverage_reports import parse_cobertura_xml, parse_lcov_info
 from core.sarif_to_ci import (
     ADAPTERS_VERSION,
     BITBUCKET_MAX_ANNOTATIONS,
+    NormalizedFinding,
+    ParsedSarif,
     SarifValidationError,
     build_ci_gate_result,
     compute_fallback_attestation_sha,
@@ -26,6 +28,7 @@ from core.sarif_to_ci import (
     parse_coverage_file,
     parse_junit_xml,
     parse_sarif_document,
+    redact_secrets,
     render_metrics_markdown,
     render_output,
     sanitize_artifact_uri,
@@ -49,7 +52,7 @@ def _virgin_sarif() -> dict[str, Any]:
                 "tool": {
                     "driver": {
                         "name": "QA-11X Security Scanner",
-                        "version": "3.20.1",
+                        "version": "3.23.1",
                         "rules": [],
                     }
                 },
@@ -67,7 +70,7 @@ def _nominal_sarif() -> dict[str, Any]:
                 "tool": {
                     "driver": {
                         "name": "QA-11X Security Scanner",
-                        "version": "3.20.1",
+                        "version": "3.23.1",
                         "rules": [
                             {
                                 "id": "SEC-SQLI-01",
@@ -542,7 +545,7 @@ def test_req_002_req_004_annotations_coverage_junit_xxe_and_ci_gate_result(
         "version": "2.1.0",
         "runs": [
             {
-                "tool": {"driver": {"name": "QA-11X", "version": "3.20.1"}},
+                "tool": {"driver": {"name": "QA-11X", "version": "3.23.1"}},
                 "results": [
                     {
                         "ruleId": "SEC-01",
@@ -861,3 +864,227 @@ def test_req_002_req_004_req_007_cli_modes_and_error_paths(
         validate_cli_path("../escape.json", must_exist=False)
     with pytest.raises(SarifValidationError, match="empty or NUL"):
         validate_cli_path("", must_exist=False)
+
+
+_SYNTHETIC_SECRET_MSG = (
+    "Leaked AKIAFAKETESTONLY1234 "
+    "ghp_FAKE_TEST_ONLY_1234567890 "
+    "postgres://fake_u:FAKE_TEST_ONLY_PG@db.local:5432/app "
+    "Bearer FAKE_TEST_ONLY_BEARER_999 "
+    "Authorization: FAKE_TEST_ONLY_AUTH_999 "
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJGQUtFX1RFU1QifQ.FAKE_TEST_ONLY_SIG_123 "
+    "-----BEGIN RSA PRIVATE KEY-----\nFAKE_TEST_ONLY_PEM_BODY\n-----END RSA PRIVATE KEY-----"
+)
+_SYNTHETIC_LEAK_MARKERS: tuple[str, ...] = (
+    "AKIAFAKETESTONLY1234",
+    "ghp_FAKE_TEST_ONLY_1234567890",
+    "FAKE_TEST_ONLY_PG",
+    "fake_u",
+    "FAKE_TEST_ONLY_BEARER_999",
+    "FAKE_TEST_ONLY_AUTH_999",
+    "FAKE_TEST_ONLY_SIG_123",
+    "FAKE_TEST_ONLY_PEM_BODY",
+    "BEGIN RSA PRIVATE KEY",
+)
+
+
+def _assert_redacted_output(rendered: str, leak_markers: tuple[str, ...]) -> None:
+    assert "[REDACTED" in rendered
+    for marker in leak_markers:
+        assert marker not in rendered
+
+
+def _secret_sarif_doc() -> dict[str, Any]:
+    return {
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "QA-11X Security Scanner",
+                        "version": "3.23.1",
+                        "rules": [
+                            {
+                                "id": "SEC-SECRET-01",
+                                "name": "Rule glpat-FAKE_TEST_ONLY_RULE_99",
+                                "properties": {"severity": "CRITICAL"},
+                            }
+                        ],
+                    }
+                },
+                "results": [
+                    {
+                        "ruleId": "SEC-SECRET-01",
+                        "level": "error",
+                        "message": {"text": _SYNTHETIC_SECRET_MSG},
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": "src/auth.py"},
+                                    "region": {"startLine": 12},
+                                }
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def _unredacted_secret_parsed() -> ParsedSarif:
+    finding = NormalizedFinding(
+        fingerprint="c" * 64,
+        rule_id="SEC-SECRET-01",
+        rule_name="Rule glpat-FAKE_TEST_ONLY_RULE_99",
+        severity="CRITICAL",
+        message=_SYNTHETIC_SECRET_MSG,
+        file_path="src/auth.py",
+        start_line=12,
+        cwe_ids=("CWE-798",),
+    )
+    return ParsedSarif(
+        tool_name="QA-11X Security Scanner",
+        tool_version="3.23.1",
+        findings=(finding,),
+        suppressed_count=0,
+    )
+
+
+def test_h06_sec_06_redact_secrets_catalog_and_idempotency() -> None:
+    """H-06 / SEC-06: Redacts full canonical secret catalog idempotently without false positives."""
+    cases: tuple[tuple[str, str], ...] = (
+        ("key AKIAFAKETESTONLY1234", "key [REDACTED]"),
+        ("tok ghp_FAKE_TEST_ONLY_1234567890", "tok [REDACTED]"),
+        ("pat github_pat_FAKE_TEST_ONLY_123456", "pat [REDACTED]"),
+        ("gl glpat-FAKE_TEST_ONLY_12345", "gl [REDACTED]"),
+        ("ai sk-FAKE_TEST_ONLY_123456", "ai [REDACTED]"),
+        ("ant sk-ant-api03-FAKE_TEST_ONLY_123", "ant [REDACTED]"),
+        ("slack xoxb-FAKE-TEST-ONLY-12345", "slack [REDACTED]"),
+        ("slackp xoxp-FAKE-TEST-ONLY-12345", "slackp [REDACTED]"),
+        ("gcp AIzaSyFAKE_TEST_ONLY_123456789", "gcp [REDACTED]"),
+        (
+            "pem -----BEGIN RSA PRIVATE KEY-----\nFAKE_TEST_ONLY\n-----END RSA PRIVATE KEY-----",
+            "pem [REDACTED]",
+        ),
+        ("hdr -----BEGIN EC PRIVATE KEY-----", "hdr [REDACTED]"),
+        (
+            "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJGQUtFX1RFU1QifQ.FAKE_TEST_ONLY_SIG_123",
+            "jwt [REDACTED]",
+        ),
+        ("Bearer FAKE_TEST_ONLY_BEARER_999", "Bearer [REDACTED]"),
+        ("bearer FAKE_TEST_ONLY_LOWER_999", "bearer [REDACTED]"),
+        ("Authorization: Bearer FAKE_TEST_ONLY_TOK_1", "Authorization: [REDACTED]"),
+        ("authorization: FAKE_TEST_ONLY_RAW_2", "authorization: [REDACTED]"),
+        ('{"Authorization": "FAKE_TEST_ONLY_JSON_3"}', '{"Authorization": "[REDACTED]"}'),
+        (
+            "postgres://fake_u:FAKE_TEST_ONLY_PG@db.local:5432/app",
+            "postgres://[REDACTED]@db.local:5432/app",
+        ),
+        (
+            "mysql://fake_u:FAKE_TEST_ONLY_MY@mysql.local:3306/app",
+            "mysql://[REDACTED]@mysql.local:3306/app",
+        ),
+        (
+            "redis://:FAKE_TEST_ONLY_RD@redis.local:6379/0",
+            "redis://[REDACTED]@redis.local:6379/0",
+        ),
+        (
+            "amqp://fake_u:FAKE_TEST_ONLY_MQ@mq.local:5672/vhost",
+            "amqp://[REDACTED]@mq.local:5672/vhost",
+        ),
+        ("api_key=FAKE_TEST_ONLY_KV_1", "api_key=[REDACTED]"),
+        ("PASSWORD=FAKE_TEST_ONLY_KV_2&user=demo", "PASSWORD=[REDACTED]&user=demo"),
+    )
+    for raw, expected in cases:
+        redacted = redact_secrets(raw)
+        assert redacted == expected
+        assert redact_secrets(redacted) == expected
+
+    benign_npm = "Basic auth check in https://registry.npmjs.org/@sinfallas/mcp-qa-11x"
+    assert redact_secrets(benign_npm) == benign_npm
+    benign_url = 'URL "http://example.com:8080",contact@example.com'
+    assert redact_secrets(benign_url) == benign_url
+
+
+def test_h06_sec_06_redacts_across_parser_all_renderers_and_ci_gate_result(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """H-06 / SEC-06: Secrets in SARIF messages/rules/env never leak into any renderer or JSON."""
+    parsed = parse_sarif_document(_secret_sarif_doc())
+    _assert_redacted_output(parsed.findings[0].message, _SYNTHETIC_LEAK_MARKERS)
+    assert "FAKE_TEST_ONLY_RULE_99" not in parsed.findings[0].rule_name
+    assert "[REDACTED]" in parsed.findings[0].rule_name
+
+    direct = _unredacted_secret_parsed()
+    direct_outputs = (
+        json.dumps(to_gitlab_sast(direct, timestamp="2026-12-18T00:00:00")),
+        json.dumps(to_gitlab_codequality(direct)),
+        json.dumps(to_bitbucket_insights(direct)),
+        to_summary_markdown(direct),
+        to_forgejo_annotations(direct),
+        to_azure_annotations(direct),
+    )
+    for rendered in direct_outputs:
+        _assert_redacted_output(rendered, _SYNTHETIC_LEAK_MARKERS)
+    assert "FAKE_TEST_ONLY_RULE_99" not in direct_outputs[0]
+
+    sarif_file = tmp_path / "secret.sarif"
+    sarif_file.write_text(json.dumps(_secret_sarif_doc()), encoding="utf-8")
+    for fmt in (
+        "gitlab-sast",
+        "gitlab-codequality",
+        "bitbucket-insights",
+        "summary-md",
+        "forgejo-annotations",
+        "azure-annotations",
+    ):
+        assert main(["--input", str(sarif_file), "--format", fmt]) == 0
+        _assert_redacted_output(capsys.readouterr().out, _SYNTHETIC_LEAK_MARKERS)
+
+    gate = build_ci_gate_result(
+        {
+            "QA_GATE_SARIF_PATH": "https://u:FAKE_TEST_ONLY_GATE_1@ci.local/audit.sarif",
+            "QA_GATE_VERDICT_SHA": "ghp_FAKE_TEST_ONLY_GATE_2",
+            "QA_GATE_EXPORTS": "AKIAFAKETESTONLY9999",
+            "QA_GATE_VERDICT": "PASS",
+            "QA_GATE_EXIT_CODE": "0",
+        }
+    )
+    gate_json = json.dumps(gate)
+    _assert_redacted_output(
+        gate_json,
+        ("FAKE_TEST_ONLY_GATE_1", "FAKE_TEST_ONLY_GATE_2", "AKIAFAKETESTONLY9999"),
+    )
+
+
+def test_h06_sec_path_01_rejects_absolute_parent_symlink_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """H-06 / SEC-PATH-01: Absolute CLI paths with symlinked ancestor dirs fail closed."""
+    real_dir = tmp_path / "real_parent"
+    nested_dir = real_dir / "sub"
+    nested_dir.mkdir(parents=True)
+    real_file = nested_dir / "audit.sarif"
+    real_file.write_text(json.dumps(_virgin_sarif()), encoding="utf-8")
+
+    assert validate_cli_path(str(real_file), must_exist=True) == real_file
+    real_out = real_dir / "new_out" / "report.md"
+    assert validate_cli_path(str(real_out), must_exist=False) == real_out
+
+    link_dir = tmp_path / "link_parent"
+    link_dir.symlink_to(real_dir, target_is_directory=True)
+
+    with pytest.raises(SarifValidationError, match="Symlink"):
+        validate_cli_path(str(link_dir / "sub" / "audit.sarif"), must_exist=True)
+    with pytest.raises(SarifValidationError, match="Symlink"):
+        validate_cli_path(str(link_dir / "nonexistent" / "out.json"), must_exist=False)
+
+    assert main(["--input", str(link_dir / "sub" / "audit.sarif"), "--format", "summary-md"]) == 1
+    assert "Symlink" in capsys.readouterr().err
+
+    out_via_link = link_dir / "escaped" / "out.md"
+    out_args = ["--input", str(real_file), "--format", "summary-md", "--output", str(out_via_link)]
+    assert main(out_args) == 1
+    assert "Symlink" in capsys.readouterr().err
+    assert not (real_dir / "escaped").exists()

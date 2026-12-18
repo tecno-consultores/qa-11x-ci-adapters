@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "QA-11X Security Scanner",
-          "version": "3.20.1",
+          "version": "3.23.1",
           "rules": [
             {
               "id": "SEC-SQLI-01",
