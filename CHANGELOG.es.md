@@ -11,7 +11,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
-### Añadido
+## [1.1.1] - 2026-12-18
+
+### Añadido y Cambiado
+- **Sincronización del Runner (`@sinfallas/mcp-qa-11x@3.23.2`):** Fijado `core/qa-11x-ci-runner.sh` a `@sinfallas/mcp-qa-11x@3.23.2` junto con el endurecimiento de Ola 5.5.
 - **Estabilización Ola 5.5 (`v1.2.1`, `C-02`, `H-06`, `M-06`, `M-07`, `L-02`):**
   - Añadida propagación Producer-First de sidecars `.cosign.bundle` (`core/_cosign_bundle.py`, `--cosign-bundle`, `--hub-ingest-script`, `@sinfallas/mcp-qa-11x@3.23.1` fijado) (`C-02`), alineada redacción SARIF `SEC-06`/`SEC-PATH-01`/`I4`/64-hex (`core/_sec06_redactor.py`) (`H-06`) y alineado el esquema `mutation-summary` eliminando `"skipped"` (`M-06`).
   - Añadida salida `--json` (`QA_OUTPUT_JSON=1`) compacta libre de ANSI a `core/qa-11x-ci-runner.sh` (`L-02`), actualizado `architecture/qa-11x-ci-adapters.calm.json` a `QA-11X v3.23` y actualizada la matriz de specs (`85/85` Pytest `99.77%`, `13/13` BATS `97.80%` kcov, `qa-lab` `0.06s`, Graphify AST `1,005` nodos / `0` violaciones).
