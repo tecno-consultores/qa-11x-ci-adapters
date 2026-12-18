@@ -3,7 +3,7 @@
 
 # `qa-11x-ci-adapters`
 
-> **Idioma / Language:** [English](README.md) | **Español**
+> **Idioma / Language:** [English](README.md) | **Español** · 📚 **[Documentación Completa (`docs-11x`)](https://docs-11x.tecnoconsultores.net/es/qa-11x/repos/qa-11x-ci-adapters/)**
 
 [![Licencia: MIT](https://img.shields.io/badge/License-MIT-46b074.svg)](LICENSE)
 [![Tier: Enterprise](https://img.shields.io/badge/QA--11X-Enterprise-22d3ee.svg)](.qa-11x.json)
