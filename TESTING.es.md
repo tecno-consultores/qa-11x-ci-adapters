@@ -44,7 +44,7 @@ Todas las cargas de verificación en `qa-11x-ci-adapters` cumplen estrictamente 
 Ejecuta `core/qa-11x-ci-runner.sh` sobre repositorios Git reales temporales simulando los `5` entornos CI (`GITLAB_CI`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`, `FORGEJO_ACTIONS`, `GITHUB_ACTIONS`) más local:
 - Validación estricta `@sha256:<64-hex>` de imágenes Docker en runtime (rechazando tags sin fijar).
 - Fast-path `docs-only` (`~85%` ahorro) y ejecución selectiva de suites desde `select_tests_by_blast_radius.py` (éxito, `exit 20` `SKIPPED` y propagación `exit 1` `FAIL` sin enmascarar).
-- Modo estricto `QA_OFFLINE=1`, fijación `@sinfallas/mcp-qa-11x@3.23.1`, `ci_gate_result.json` (`1.0.0`) vía Python stdlib, verificación `R1` y propagación de sidecar desacoplado `.cosign.bundle` (`--cosign-bundle`, `QA11X_COSIGN_BUNDLE`, `--hub-ingest-script`), anotaciones `::error` y `##vso[task.logissue]` + `code-analysis-logs/*.sarif`, métricas Cobertura/JUnit en `PR_VERDICT.md` y guardia `QA-GIT-MODE-01` (`+x` / `100755`).
+- Modo estricto `QA_OFFLINE=1`, fijación `@sinfallas/mcp-qa-11x@3.24.0`, `ci_gate_result.json` (`1.0.0`) vía Python stdlib, verificación `R1` y propagación de sidecar desacoplado `.cosign.bundle` (`--cosign-bundle`, `QA11X_COSIGN_BUNDLE`, `--hub-ingest-script`), anotaciones `::error` y `##vso[task.logissue]` + `code-analysis-logs/*.sarif`, métricas Cobertura/JUnit en `PR_VERDICT.md` y guardia `QA-GIT-MODE-01` (`+x` / `100755`).
 
 ### Laboratorio Embebido Offline (`tests/lab/`)
 Ejecutado vía `make qa-lab` (`< 60s`, `--network none`, verificación SHA-256 Zero-Footprint) sobre `tests/lab/fixtures/{virgin,nominal,degraded}` y `tests/lab/mutants/` (con fixtures intencionales de claves duplicadas nombrados `*.badjson`).

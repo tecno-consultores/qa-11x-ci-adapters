@@ -27,7 +27,7 @@
 ## Rule Zero & Hardened Images
 
 - Runs all QA gates inside `@sha256:<64-hex>`-pinned non-root ephemeral Docker containers (`sinfallas/base-python-uv:3.15`, `sinfallas/base-node-ionic:26`, `sinfallas/base-bash-qa`, `sinfallas/remote-graphify`) validated at runtime and checked offline against `fleet.lock.json` (`schema_version: "1.0"`), serialized `1` container at a time (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true`, zero `/var/run/docker.sock`).
-- Uses `pnpm` / `pnpm dlx` (`@sinfallas/mcp-qa-11x@3.23.1`) exclusively inside `sinfallas/base-node-ionic:26`, with strict `QA_OFFLINE=1` mode (`0` online calls).
+- Uses `pnpm` / `pnpm dlx` (`@sinfallas/mcp-qa-11x@3.24.0`) exclusively inside `sinfallas/base-node-ionic:26`, with strict `QA_OFFLINE=1` mode (`0` online calls).
 - Enforces `zizmor`-inspired static CI audits (`SEC-CI-ACTION-REF`, `SEC-CI-PR-TARGET-01`, `SEC-CI-ARTIPACKED-01`, `SEC-CI-INJECT-01`, `QA-CI-ESCAPE-01`, `QA-DOCKER-LOOP-01`, block & inline flow-mapping duplicate YAML keys).
 
 ---

@@ -27,7 +27,7 @@
 ## Rule Zero e Imágenes Endurecidas
 
 - Ejecuta todas las compuertas QA dentro de contenedores Docker efímeros no-root fijados por `@sha256:<64-hex>` (`sinfallas/base-python-uv:3.15`, `sinfallas/base-node-ionic:26`, `sinfallas/base-bash-qa`, `sinfallas/remote-graphify`) validados en runtime y auditados offline contra `fleet.lock.json` (`schema_version: "1.0"`), serializados `1` contenedor a la vez (`QA_MAX_CONCURRENT_CONTAINERS=1`, `--rm --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true`, cero `/var/run/docker.sock`).
-- Usa `pnpm` / `pnpm dlx` (`@sinfallas/mcp-qa-11x@3.23.1`) exclusivamente dentro de `sinfallas/base-node-ionic:26`, con modo estricto `QA_OFFLINE=1` (`0` llamadas online).
+- Usa `pnpm` / `pnpm dlx` (`@sinfallas/mcp-qa-11x@3.24.0`) exclusivamente dentro de `sinfallas/base-node-ionic:26`, con modo estricto `QA_OFFLINE=1` (`0` llamadas online).
 - Aplica auditorías estáticas CI inspiradas en `zizmor` (`SEC-CI-ACTION-REF`, `SEC-CI-PR-TARGET-01`, `SEC-CI-ARTIPACKED-01`, `SEC-CI-INJECT-01`, `QA-CI-ESCAPE-01`, `QA-DOCKER-LOOP-01`, claves YAML duplicadas en bloques y flow mappings en línea).
 
 ---

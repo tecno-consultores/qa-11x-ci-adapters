@@ -13,7 +13,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 DEFAULT_PYTHON_IMAGE="sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7"
 DEFAULT_NODE_IMAGE="sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9"
 DEFAULT_GRAPHIFY_IMAGE="sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
-MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.23.2"
+MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.24.0"
 
 INPUT_TIER="${QA_TIER:-${INPUT_TIER:-auto}}"
 INPUT_LANG="${QA_LANG:-${INPUT_LANG:-auto}}"

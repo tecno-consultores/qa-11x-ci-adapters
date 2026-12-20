@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- **Runner Sync (`@sinfallas/mcp-qa-11x@3.24.0`):** Updated `core/qa-11x-ci-runner.sh` (`MCP_QA_11X_PKG`), unit/lab/BATS assertions, spec `v020-runner-and-provider-docs.spec.md`, and bilingual docs (`README`, `TESTING`, `SECURITY`) to `@sinfallas/mcp-qa-11x@3.24.0` (`QA-11X v3.24`, `46` static rules incl. `QA-IGNORE-FORBIDDEN`).
+
 ## [1.1.1] - 2026-12-18
 
 ### Added & Changed

@@ -496,7 +496,7 @@ EOF
 
   run cat "${pnpm_log}"
   assert_success
-  assert_output --partial "@sinfallas/mcp-qa-11x@3.23.2"
+  assert_output --partial "@sinfallas/mcp-qa-11x@3.24.0"
 
   run cat "${gh_out}"
   assert_success

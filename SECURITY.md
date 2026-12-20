@@ -25,7 +25,7 @@
    - Every container image is pinned by immutable `@sha256:<64-hex>` digest, validated at runtime by `core/qa-11x-ci-runner.sh`, and checked offline against `fleet.lock.json` (`schema_version: "1.0"`).
    - Zero new OCI images are required to distribute the runner across all 4 CI platforms.
    - Containers execute as unprivileged host UID/GID (`-u "$(id -u):$(id -g)"`) with `--rm --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true`, `--network none` under `QA_OFFLINE=1`, and `QA_MAX_CONCURRENT_CONTAINERS=1`.
-   - Inside `sinfallas/base-node-ionic:26`, `npm` and `npx` are strictly forbidden; only `pnpm` / `pnpm dlx` (`@sinfallas/mcp-qa-11x@3.23.1`) with `pnpm_config_manage_package_manager_versions=false` are used.
+   - Inside `sinfallas/base-node-ionic:26`, `npm` and `npx` are strictly forbidden; only `pnpm` / `pnpm dlx` (`@sinfallas/mcp-qa-11x@3.24.0`) with `pnpm_config_manage_package_manager_versions=false` are used.
    - Executable mode `100755` / `+x` is verified on `core/qa-11x-ci-runner.sh` (`QA-GIT-MODE-01`).
 
 ## Supported Versions

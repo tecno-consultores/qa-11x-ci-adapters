@@ -44,7 +44,7 @@ All verification workloads in `qa-11x-ci-adapters` strictly follow **Rule Zero**
 Executes `core/qa-11x-ci-runner.sh` against real temporary Git repositories simulating all `5` CI environments (`GITLAB_CI`, `TF_BUILD`, `BITBUCKET_BUILD_NUMBER`, `FORGEJO_ACTIONS`, `GITHUB_ACTIONS`) plus local fallback:
 - Strict runtime `@sha256:<64-hex>` image digest validation (rejecting unpinned tags).
 - `docs-only` fast-path (`~85%` savings) and AST `select_tests_by_blast_radius.py` targeted suite execution (passing, `exit 20` `SKIPPED`, and `exit 1` `FAIL` propagation without masking).
-- Strict `QA_OFFLINE=1` mode, `@sinfallas/mcp-qa-11x@3.23.1` pin, Python stdlib `ci_gate_result.json` (`1.0.0`), `R1` attestation & detached `.cosign.bundle` sidecar propagation (`--cosign-bundle`, `QA11X_COSIGN_BUNDLE`, `--hub-ingest-script`), Forgejo `::error` & Azure `##vso[task.logissue]` + `code-analysis-logs/*.sarif`, Cobertura/JUnit metrics in `PR_VERDICT.md`, and `QA-GIT-MODE-01` (`+x` / `100755`).
+- Strict `QA_OFFLINE=1` mode, `@sinfallas/mcp-qa-11x@3.24.0` pin, Python stdlib `ci_gate_result.json` (`1.0.0`), `R1` attestation & detached `.cosign.bundle` sidecar propagation (`--cosign-bundle`, `QA11X_COSIGN_BUNDLE`, `--hub-ingest-script`), Forgejo `::error` & Azure `##vso[task.logissue]` + `code-analysis-logs/*.sarif`, Cobertura/JUnit metrics in `PR_VERDICT.md`, and `QA-GIT-MODE-01` (`+x` / `100755`).
 
 ### Embedded Offline Laboratory (`tests/lab/`)
 Runs via `make qa-lab` (`< 60s`, `--network none`, Zero-Footprint SHA-256 verification) over `tests/lab/fixtures/{virgin,nominal,degraded}` and `tests/lab/mutants/` (with intentional duplicate-key fixtures named `*.badjson`).

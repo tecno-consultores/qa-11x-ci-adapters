@@ -428,9 +428,9 @@ def test_mandate5_compact_bounded_ansi_free_json(capsys: pytest.CaptureFixture[s
 
 
 def test_c02_runner_pins_3231_and_templates_propagate_cosign_sidecar() -> None:
-    """REQ-001 / REQ-002 (C-02): Runner pins @3.23.2 and all 4 templates wire QA11X_COSIGN_BUNDLE."""
+    """REQ-001 / REQ-002 (C-02): Runner pins @3.24.0 and all 4 templates wire QA11X_COSIGN_BUNDLE."""
     runner_text = (REPO_ROOT / "core" / "qa-11x-ci-runner.sh").read_text(encoding="utf-8")
-    assert 'MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.23.2"' in runner_text
+    assert 'MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.24.0"' in runner_text
     assert "@sinfallas/mcp-qa-11x@3.20.1" not in runner_text
 
     for rel in (

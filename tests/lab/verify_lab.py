@@ -415,8 +415,8 @@ def _verify_live_repo() -> None:
     runner_path = REPO_ROOT / "core" / "qa-11x-ci-runner.sh"
     runner_text = runner_path.read_text(encoding="utf-8")
     _require(
-        'MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.23.2"' in runner_text,
-        "Runner must pin @sinfallas/mcp-qa-11x@3.23.2 (C-02)",
+        'MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.24.0"' in runner_text,
+        "Runner must pin @sinfallas/mcp-qa-11x@3.24.0 (C-02)",
     )
     parity_files = [*live_targets, runner_path]
     parity = check_fleet_lock_parity(REPO_ROOT, lock_path, parity_files)
