@@ -15,6 +15,16 @@ DEFAULT_NODE_IMAGE="sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373
 DEFAULT_GRAPHIFY_IMAGE="sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
 MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.24.0"
 
+DOCKER_HARDEN_FLAGS=(
+  --read-only
+  --tmpfs "/tmp:rw,noexec,nosuid,nodev"
+  --cap-drop=ALL
+  --security-opt=no-new-privileges:true
+  --cpus="${QA_CPU_LIMIT:-2.0}"
+  --memory="${QA_MEM_LIMIT:-2g}"
+  --pids-limit="${QA_PIDS_LIMIT:-256}"
+)
+
 INPUT_TIER="${QA_TIER:-${INPUT_TIER:-auto}}"
 INPUT_LANG="${QA_LANG:-${INPUT_LANG:-auto}}"
 INPUT_BASE_REF="${QA_BASE_REF:-${INPUT_BASE_REF:-main}}"
@@ -301,19 +311,35 @@ detect_event_name() {
 
 resolve_effective_config() {
   EFFECTIVE_TIER="${INPUT_TIER}"
-  if [ "${EFFECTIVE_TIER}" = "auto" ]; then
-    EFFECTIVE_TIER="standard"
-    if [ -f ".qa-11x.json" ]; then
-      local cfg_tier
-      cfg_tier="$(sed -nE 's/.*"tier"[[:space:]]*:[[:space:]]*"(starter|standard|enterprise)".*/\1/p' .qa-11x.json | head -n 1 || true)"
-      [ -n "${cfg_tier}" ] && EFFECTIVE_TIER="${cfg_tier}"
-    fi
-  fi
   EFFECTIVE_LANG="${INPUT_LANG}"
-  if [ "${EFFECTIVE_LANG}" = "auto" ] && [ -f ".qa-11x.json" ]; then
-    local cfg_lang
-    cfg_lang="$(sed -nE 's/.*"lang"[[:space:]]*:[[:space:]]*"(auto|en|es)".*/\1/p' .qa-11x.json | head -n 1 || true)"
-    [ -n "${cfg_lang}" ] && EFFECTIVE_LANG="${cfg_lang}"
+  if [ -f ".qa-11x.json" ] && { [ "${EFFECTIVE_TIER}" = "auto" ] || [ "${EFFECTIVE_LANG}" = "auto" ]; }; then
+    local parsed_cfg=""
+    parsed_cfg="$(
+      run_python_ro python3 -c 'import json,sys
+def no_dups(pairs):
+  out={}
+  for k,v in pairs:
+    if k in out: raise ValueError(f"Duplicate JSON key: {k}")
+    out[k]=v
+  return out
+doc=json.loads(open(sys.argv[1],encoding="utf-8").read(),object_pairs_hook=no_dups)
+if not isinstance(doc,dict): raise ValueError("Invalid .qa-11x.json root")
+t=doc.get("tier","")
+l=doc.get("lang","")
+t=t if t in ("starter","standard","enterprise") else ""
+l=l if l in ("auto","en","es") else ""
+print(f"{t}|{l}")' /app/.qa-11x.json
+    )" || fail_input "Invalid or duplicate-key .qa-11x.json."
+    local cfg_tier="${parsed_cfg%%|*}"
+    local cfg_lang="${parsed_cfg#*|}"
+    if [ "${EFFECTIVE_TIER}" = "auto" ]; then
+      EFFECTIVE_TIER="${cfg_tier:-standard}"
+    fi
+    if [ "${EFFECTIVE_LANG}" = "auto" ] && [ -n "${cfg_lang}" ]; then
+      EFFECTIVE_LANG="${cfg_lang}"
+    fi
+  elif [ "${EFFECTIVE_TIER}" = "auto" ]; then
+    EFFECTIVE_TIER="standard"
   fi
 }
 
@@ -385,8 +411,8 @@ count_non_doc_files() {
 }
 
 run_python_ro() {
-  docker run --rm --restart=no --network none --cap-drop=ALL \
-    --security-opt=no-new-privileges:true \
+  docker run --rm --restart=no --network none \
+    "${DOCKER_HARDEN_FLAGS[@]}" \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
     -e PYTHONDONTWRITEBYTECODE=1 \
@@ -394,6 +420,13 @@ run_python_ro() {
     -w /app \
     "${INPUT_PYTHON_IMAGE}" \
     "$@"
+}
+
+run_make_sanitized() {
+  local target="$1"
+  env -u QA11X_COSIGN_KEY -u COSIGN_PASSWORD -u QA11X_ATTESTATION_KEY \
+    -u HUB_API_TOKEN -u NPM_TOKEN -u GITHUB_TOKEN -u DOCKERHUB_TOKEN \
+    make "${target}"
 }
 
 parse_blast_selected_targets() {
@@ -435,8 +468,8 @@ compute_blast_plan() {
 
   if [ "${EFFECTIVE_TIER}" != "starter" ] && { [ "${EFFECTIVE_TIER}" = "enterprise" ] || [ -f ".agents/scripts/select_tests_by_blast_radius.py" ]; }; then
     if [ ! -s "graphify-out/graph.json" ]; then
-      docker run --rm --restart=no --network none --cap-drop=ALL \
-        --security-opt=no-new-privileges:true \
+      docker run --rm --restart=no --network none \
+        "${DOCKER_HARDEN_FLAGS[@]}" \
         -u "$(id -u):$(id -g)" \
         -e HOME=/tmp \
         -e OLLAMA_BASE_URL="" \
@@ -459,8 +492,8 @@ compute_blast_plan() {
   if [ "${EFFECTIVE_TIER}" != "starter" ] && [ -f ".agents/scripts/select_tests_by_blast_radius.py" ]; then
     local blast_out="${tmp_dir}/qa11x-blast-outputs.txt"
     : >"${blast_out}"
-    docker run --rm --restart=no --network none --cap-drop=ALL \
-      --security-opt=no-new-privileges:true \
+    docker run --rm --restart=no --network none \
+      "${DOCKER_HARDEN_FLAGS[@]}" \
       -u "$(id -u):$(id -g)" \
       -e HOME=/tmp \
       -e PYTHONDONTWRITEBYTECODE=1 \
@@ -501,7 +534,7 @@ run_blast_selected_tests() {
   for target in "${BLAST_TARGETS[@]}"; do
     if command -v make >/dev/null 2>&1 && [ -f "Makefile" ] && grep -q "^${target}:" Makefile; then
       target_rc=0
-      make "${target}" || target_rc=$?
+      run_make_sanitized "${target}" || target_rc=$?
       ran_any=1
       if [ "${target_rc}" -eq 20 ]; then
         SKIPPED_GATES=$((SKIPPED_GATES + 1))
@@ -518,7 +551,7 @@ run_blast_selected_tests() {
 
 run_secret_gate() {
   if [ -x "scripts/verificar-secretos.sh" ]; then
-    ./scripts/verificar-secretos.sh
+    run_python_ro sh /app/scripts/verificar-secretos.sh
     return 0
   fi
   run_python_ro python3 -c 'import pathlib,re,sys; pat=re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|(?:ghp|gho|ghu|ghs|npm)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{20,}"); ign=re.compile(r"example|placeholder|dummy|fake|mock|qa-secret-fixture-ok",re.I); skip={".git","node_modules","dist",".venv","venv","graphify-out",".pytest_cache"}; hits=[f"{p}:{i}" for p in pathlib.Path(".").rglob("*") if p.is_file() and not any(s in skip for s in p.parts) for i,l in enumerate(p.read_text(encoding="utf-8",errors="ignore").splitlines(),1) if pat.search(l) and not ign.search(l)]; sys.exit(print("Exposed secrets:",", ".join(hits[:10]),file=sys.stderr) or 1) if hits else print("OK: Zero exposed secrets detected.")'
@@ -529,8 +562,8 @@ run_sarif_audit_gate() {
   if [ -f "mcp-server/dist/index.js" ]; then
     mkdir -p .agents/artifacts
     local audit_rc=0
-    docker run --rm --restart=no --network none --cap-drop=ALL \
-      --security-opt=no-new-privileges:true \
+    docker run --rm --restart=no --network none \
+      "${DOCKER_HARDEN_FLAGS[@]}" \
       -u "$(id -u):$(id -g)" \
       -e HOME=/tmp \
       -e QA_OUTPUT_LANG="${EFFECTIVE_LANG}" \
@@ -542,8 +575,8 @@ run_sarif_audit_gate() {
     [ "${audit_rc}" -ne 0 ] && return "${audit_rc}"
     return 0
   fi
-  if [ "${QA_OFFLINE:-0}" != "1" ] && docker run --rm --restart=no --cap-drop=ALL \
-    --security-opt=no-new-privileges:true \
+  if [ "${QA_OFFLINE:-0}" != "1" ] && docker run --rm --restart=no \
+    "${DOCKER_HARDEN_FLAGS[@]}" \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
     -e PNPM_HOME=/tmp/pnpm \
@@ -556,8 +589,8 @@ run_sarif_audit_gate() {
     pnpm dlx "${MCP_QA_11X_PKG}" audit --help >/dev/null 2>&1; then
     mkdir -p .agents/artifacts
     local audit_rc=0
-    docker run --rm --restart=no --cap-drop=ALL \
-      --security-opt=no-new-privileges:true \
+    docker run --rm --restart=no \
+      "${DOCKER_HARDEN_FLAGS[@]}" \
       -u "$(id -u):$(id -g)" \
       -e HOME=/tmp \
       -e PNPM_HOME=/tmp/pnpm \
@@ -583,17 +616,17 @@ run_sarif_audit_gate() {
 
 run_lint_gate() {
   if command -v make >/dev/null 2>&1 && [ -f "Makefile" ] && grep -q '^qa-lint:' Makefile; then
-    make qa-lint
+    run_make_sanitized qa-lint
     return 0
   fi
   if command -v make >/dev/null 2>&1 && [ -f "Makefile" ] && grep -q '^lint:' Makefile; then
-    make lint
+    run_make_sanitized lint
     return 0
   fi
   if [ -f "package.json" ] && grep -q '"lint"' package.json; then
     local lint_rc=0
-    docker run --rm --restart=no --network none --cap-drop=ALL \
-      --security-opt=no-new-privileges:true \
+    docker run --rm --restart=no --network none \
+      "${DOCKER_HARDEN_FLAGS[@]}" \
       -u "$(id -u):$(id -g)" \
       -e HOME=/tmp \
       -e pnpm_config_manage_package_manager_versions=false \
@@ -614,20 +647,20 @@ run_lint_gate() {
 run_enterprise_gates() {
   local gate_tmp_dir="$1"
   if command -v make >/dev/null 2>&1 && [ -f "Makefile" ] && grep -q '^validate-calm:' Makefile; then
-    make validate-calm
+    run_make_sanitized validate-calm
   elif [ -x ".agents/scripts/validate_calm_architecture.sh" ]; then
-    ./.agents/scripts/validate_calm_architecture.sh
+    run_python_ro sh /app/.agents/scripts/validate_calm_architecture.sh
   fi
 
   local certify_log="${gate_tmp_dir}/qa11x-certify.log"
   local certify_unavailable=0
   if command -v make >/dev/null 2>&1 && [ -f "Makefile" ] && grep -q '^certify:' Makefile; then
-    make certify 2>&1 | tee "${certify_log}"
+    run_make_sanitized certify 2>&1 | tee "${certify_log}"
   elif [ -x ".agents/scripts/certify_task_completion.sh" ]; then
-    ./.agents/scripts/certify_task_completion.sh 2>&1 | tee "${certify_log}"
+    run_python_ro sh /app/.agents/scripts/certify_task_completion.sh 2>&1 | tee "${certify_log}"
   elif [ -f "mcp-server/dist/index.js" ]; then
-    docker run --rm --restart=no --network none --cap-drop=ALL \
-      --security-opt=no-new-privileges:true \
+    docker run --rm --restart=no --network none \
+      "${DOCKER_HARDEN_FLAGS[@]}" \
       -u "$(id -u):$(id -g)" \
       -e HOME=/tmp \
       -e QA_OUTPUT_LANG="${EFFECTIVE_LANG}" \
@@ -646,8 +679,8 @@ run_enterprise_gates() {
 }
 
 run_sarif_converter() {
-  docker run --rm --restart=no --network none --cap-drop=ALL \
-    --security-opt=no-new-privileges:true \
+  docker run --rm --restart=no --network none \
+    "${DOCKER_HARDEN_FLAGS[@]}" \
     -u "$(id -u):$(id -g)" \
     -e HOME=/tmp \
     -e PYTHONDONTWRITEBYTECODE=1 \
@@ -821,15 +854,15 @@ forward_hub_ingest() {
   local uid_gid work_pwd
   uid_gid="$(id -u):$(id -g)"
   work_pwd="$(pwd -P)"
-  local docker_args=(run --rm --restart=no --cap-drop=ALL --security-opt=no-new-privileges:true -u "${uid_gid}" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e HUB_API_TOKEN="${HUB_API_TOKEN:-}" -v "${work_pwd}:/app:ro" -w /app)
+  local docker_args=(run --rm --restart=no "${DOCKER_HARDEN_FLAGS[@]}" -u "${uid_gid}" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e HUB_API_TOKEN="${HUB_API_TOKEN:-}" -v "${work_pwd}:/app:ro" -w /app)
   if [ "${QA_OFFLINE:-0}" = "1" ] || [ "${QA_HUB_DRY_RUN:-0}" = "1" ]; then
     hub_args+=(--dry-run)
     docker_args+=(--network none)
   fi
   if [[ "${INPUT_HUB_INGEST_SCRIPT}" == *.py ]]; then
-    docker "${docker_args[@]}" "${INPUT_PYTHON_IMAGE}" python3 "${INPUT_HUB_INGEST_SCRIPT}" "${hub_args[@]}"
+    docker "${docker_args[@]}" "${INPUT_PYTHON_IMAGE}" python3 "/app/${INPUT_HUB_INGEST_SCRIPT}" "${hub_args[@]}"
   else
-    bash "${INPUT_HUB_INGEST_SCRIPT}" "${hub_args[@]}"
+    docker "${docker_args[@]}" "${INPUT_PYTHON_IMAGE}" sh "/app/${INPUT_HUB_INGEST_SCRIPT}" "${hub_args[@]}"
   fi
 }
 
@@ -1026,30 +1059,61 @@ main() {
     run_enterprise_gates "${GATE_TMP_DIR}"
   fi
 
+  if [ -n "${QA11X_COSIGN_KEY:-}" ]; then
+    if [ ! -f "${QA11X_COSIGN_KEY}" ] || [ -L "${QA11X_COSIGN_KEY}" ]; then
+      printf "ERROR: Invalid QA11X_COSIGN_KEY path (SEC-PATH-01).\n" >&2
+      return 1
+    fi
+    local key_dir_real key_real verdict_pwd_check
+    verdict_pwd_check="$(pwd -P)"
+    key_dir_real="$(cd "$(dirname "${QA11X_COSIGN_KEY}")" && pwd -P)"
+    key_real="${key_dir_real}/$(basename "${QA11X_COSIGN_KEY}")"
+    case "${key_dir_real}" in
+      "${verdict_pwd_check}" | "${verdict_pwd_check}/"*)
+        printf "ERROR: QA11X_COSIGN_KEY inside workspace forbidden (SEC-06).\n" >&2
+        return 1
+        ;;
+    esac
+  fi
+
   if [ -f ".agents/scripts/generate_pr_verdict.py" ] && [ ! -f ".agents/artifacts/pr_verdict_attestation.json" ]; then
     mkdir -p .agents/artifacts
     local verdict_uid verdict_pwd
     verdict_uid="$(id -u):$(id -g)"
     verdict_pwd="$(pwd -P)"
-    local verdict_docker_args=(run --rm --restart=no --network none --cap-drop=ALL --security-opt=no-new-privileges:true -u "${verdict_uid}" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e QA11X_ATTESTATION_KEY="${QA11X_ATTESTATION_KEY:-}")
-    if [ -n "${QA11X_COSIGN_KEY:-}" ]; then
-      if [ ! -f "${QA11X_COSIGN_KEY}" ] || [ -L "${QA11X_COSIGN_KEY}" ]; then
-        printf "ERROR: Invalid QA11X_COSIGN_KEY path (SEC-PATH-01).\n" >&2
-        return 1
+    # Step 1 (PR-controlled script): /app:ro, ZERO signing keys exposed, fail-closed (no || true)
+    docker run --rm --restart=no --network none \
+      "${DOCKER_HARDEN_FLAGS[@]}" \
+      -u "${verdict_uid}" \
+      -e HOME=/tmp \
+      -e PYTHONDONTWRITEBYTECODE=1 \
+      -v "${verdict_pwd}:/app:ro" \
+      -v "${verdict_pwd}/.agents/artifacts:/app/.agents/artifacts:rw" \
+      -w /app \
+      "${INPUT_PYTHON_IMAGE}" \
+      python3 .agents/scripts/generate_pr_verdict.py --workspace /app --report-only
+
+    # Step 2 (Trusted immutable adapter code): seal HMAC / sign Cosign sidecar outside PR script
+    if [ -f ".agents/artifacts/pr_verdict_attestation.json" ] && { [ -n "${QA11X_COSIGN_KEY:-}" ] || [ -n "${QA11X_ATTESTATION_KEY:-}" ]; }; then
+      local sign_docker_args=(
+        run --rm --restart=no --network none
+        "${DOCKER_HARDEN_FLAGS[@]}"
+        -u "${verdict_uid}"
+        -e HOME=/tmp
+        -e PYTHONDONTWRITEBYTECODE=1
+        -e PYTHONPATH=/qa-core
+        -e QA11X_ATTESTATION_KEY="${QA11X_ATTESTATION_KEY:-}"
+        -v "${SCRIPT_DIR}:/qa-core/core:ro"
+        -v "${verdict_pwd}/.agents/artifacts:/app/.agents/artifacts:rw"
+        -w /app
+      )
+      local sign_cli_args=(python3 /qa-core/core/sarif_to_ci.py --sign-attestation /app/.agents/artifacts/pr_verdict_attestation.json)
+      if [ -n "${QA11X_COSIGN_KEY:-}" ]; then
+        sign_docker_args+=(-e COSIGN_PASSWORD="${COSIGN_PASSWORD:-}" -v "${key_real}:/run/qa11x-cosign.key:ro")
+        sign_cli_args+=(--sign-key /run/qa11x-cosign.key)
       fi
-      local key_dir_real key_real
-      key_dir_real="$(cd "$(dirname "${QA11X_COSIGN_KEY}")" && pwd -P)"
-      key_real="${key_dir_real}/$(basename "${QA11X_COSIGN_KEY}")"
-      case "${key_dir_real}" in
-        "${verdict_pwd}" | "${verdict_pwd}/"*)
-          printf "ERROR: QA11X_COSIGN_KEY inside workspace forbidden (SEC-06).\n" >&2
-          return 1
-          ;;
-      esac
-      verdict_docker_args+=(-e QA11X_COSIGN_KEY=/run/qa11x-cosign.key -e COSIGN_PASSWORD="${COSIGN_PASSWORD:-}" -v "${key_real}:/run/qa11x-cosign.key:ro")
+      docker "${sign_docker_args[@]}" "${INPUT_PYTHON_IMAGE}" "${sign_cli_args[@]}"
     fi
-    verdict_docker_args+=(-v "${verdict_pwd}:/app" -w /app "${INPUT_PYTHON_IMAGE}" python3 .agents/scripts/generate_pr_verdict.py --workspace /app --report-only)
-    docker "${verdict_docker_args[@]}" >/dev/null 2>&1 || true
   fi
 
   export_native_sarif_reports "${PROVIDER}"

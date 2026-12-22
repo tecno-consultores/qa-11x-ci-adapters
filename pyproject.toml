@@ -77,7 +77,12 @@ source_paths = ["core/"]
 do_not_mutate = [
   "core/__init__.py",
   "core/_version.py",
-  "core/sarif_to_ci.py",
+  "core/_adapter_output.py",
+  "core/_adapter_rules.py",
+  "core/_docker_rules.py",
+  "core/_sarif_renderers.py",
+  "core/_yaml_flow.py",
+  "core/validate_adapters.py",
 ]
 also_copy = [
   "templates",

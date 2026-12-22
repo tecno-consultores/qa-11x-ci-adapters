@@ -20,6 +20,7 @@ from core._cosign_bundle import (
     CosignBundleVerification,
     build_cosign_hub_headers,
     format_cosign_bundle_status,
+    sign_attestation_trusted,
     verify_cosign_bundle_sidecar,
 )
 from core._coverage_reports import (
@@ -30,6 +31,7 @@ from core._coverage_reports import (
     parse_coverage_file,
     parse_junit_xml,
     parse_mutation_summary,
+    read_bounded_report_text,
     render_metrics_markdown,
 )
 from core._sarif_parser import (
@@ -128,7 +130,7 @@ def _load_optional_junit(raw_path: str | None) -> TestSummary | None:
     if not raw_path:
         return None
     junit_path = validate_cli_path(raw_path, must_exist=True)
-    return parse_junit_xml(junit_path.read_text(encoding="utf-8"), source=junit_path.name)
+    return parse_junit_xml(read_bounded_report_text(junit_path), source=junit_path.name)
 
 
 def _load_optional_mutation(raw_path: str | None) -> MutationSummary | None:
@@ -156,7 +158,23 @@ def _format_cosign_output(res: CosignBundleVerification, args: argparse.Namespac
     return f"{res.short_sha}\n"
 
 
+def _run_sign_mode(args: argparse.Namespace) -> bool:
+    if not args.sign_attestation:
+        return False
+    att_path = validate_cli_path(args.sign_attestation, must_exist=True)
+    key_raw = args.sign_key or os.environ.get("QA11X_COSIGN_KEY", "")
+    key_path = validate_cli_path(key_raw, must_exist=True) if key_raw else None
+    sign_attestation_trusted(
+        att_path,
+        key_path=key_path,
+        hmac_key=os.environ.get("QA11X_ATTESTATION_KEY", ""),
+    )
+    return True
+
+
 def _run_cosign_mode(args: argparse.Namespace) -> bool:
+    if _run_sign_mode(args):
+        return True
     if not args.verify_cosign_bundle:
         return False
     bundle_path = validate_cli_path(args.verify_cosign_bundle, must_exist=True)
@@ -254,6 +272,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "--fallback-attestation",
         nargs="+",
         help="Compute deterministic read-only fallback SHA-256 over artifact files.",
+    )
+    parser.add_argument(
+        "--sign-attestation",
+        help="Seal HMAC and/or sign detached .cosign.bundle via trusted adapter code (C-02).",
+    )
+    parser.add_argument(
+        "--sign-key",
+        help="Optional external Cosign private key path for --sign-attestation.",
     )
     parser.add_argument("--emit-ci-result", help="Write ci_gate_result.json (1.0.0) from env vars.")
     return parser

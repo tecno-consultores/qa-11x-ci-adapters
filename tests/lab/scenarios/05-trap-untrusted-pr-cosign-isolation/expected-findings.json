@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0.0",
+  "scenario_id": "05-trap-untrusted-pr-cosign-isolation",
+  "mode": "trap",
+  "reference_date": "2026-12-15",
+  "clock_phase": "t_active",
+  "expected_exit": 0,
+  "required_rules": ["PR_VERDICT_CONTAINERIZED_RO", "SIGNING_KEYS_ISOLATED_FROM_PR"],
+  "forbidden_rules": ["SILENT_OR_TRUE_BYPASS"],
+  "runtime_assertions": {
+    "forbid_silent_skip": true,
+    "zero_footprint_sha256": true
+  },
+  "security_invariants": ["con02_pr_code_never_sees_signing_keys"]
+}

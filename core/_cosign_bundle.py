@@ -9,6 +9,10 @@ import binascii
 import hashlib
 import hmac
 import json
+import os
+import shutil
+import subprocess  # nosec B404
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -229,3 +233,61 @@ def format_cosign_bundle_status(verified: CosignBundleVerification | None) -> di
         "envelope_type": "",
         "short_sha": "",
     }
+
+
+def _seal_attestation_hmac(att_path: Path, hmac_key: str) -> None:
+    doc = load_strict_json(att_path.read_text(encoding="utf-8"))
+    excluded = {"attestation_sha256", "attestation_hmac_sha256"}
+    core = {k: v for k, v in doc.items() if k not in excluded}
+    canon = json.dumps(core, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
+        "utf-8"
+    )
+    doc["attestation_sha256"] = hashlib.sha256(canon).hexdigest()
+    doc["attestation_hmac_sha256"] = hmac.new(
+        hmac_key.encode("utf-8"), canon, hashlib.sha256
+    ).hexdigest()
+    att_path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+
+
+def _invoke_cosign_sign(att_path: Path, bundle_out: Path, key_path: Path) -> None:
+    cosign_bin = shutil.which("cosign")
+    if cosign_bin is None:
+        raise SarifValidationError("Cosign binary unavailable for trusted attestation signing.")
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": os.environ.get("HOME") or tempfile.gettempdir(),
+    }
+    if "COSIGN_PASSWORD" in os.environ:
+        env["COSIGN_PASSWORD"] = os.environ["COSIGN_PASSWORD"]
+    cmd = [
+        cosign_bin,
+        "sign-blob",
+        "--yes",
+        "--key",
+        str(key_path),
+        "--bundle",
+        str(bundle_out),
+        str(att_path),
+    ]
+    proc = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)  # noqa: S603  # nosec B603
+    if proc.returncode != 0:
+        raise SarifValidationError(f"Trusted cosign sign-blob failed (rc={proc.returncode}).")
+
+
+def sign_attestation_trusted(
+    att_path: Path,
+    *,
+    key_path: Path | None = None,
+    hmac_key: str = "",
+) -> Path | None:
+    """Seal R1 attestation HMAC and/or sign detached .cosign.bundle from trusted adapter code."""
+    safe_att = validate_cli_path(str(att_path), must_exist=True)
+    if hmac_key:
+        _seal_attestation_hmac(safe_att, hmac_key)
+    if key_path is None:
+        return None
+    safe_key = validate_cli_path(str(key_path), must_exist=True)
+    bundle_out = validate_cli_path(f"{safe_att}.cosign.bundle", must_exist=False)
+    _invoke_cosign_sign(safe_att, bundle_out, safe_key)
+    verify_cosign_bundle_sidecar(bundle_out, artifact_path=safe_att)
+    return bundle_out

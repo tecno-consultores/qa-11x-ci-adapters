@@ -1,0 +1,17 @@
+{
+  "rules_sets": [
+    {
+      "kind": "forbidden",
+      "rules": [
+        {
+          "source": "core/_sec06_redactor.py",
+          "forbidden": ["core/sarif_to_ci.py", "core/validate_adapters.py"]
+        },
+        {
+          "source": "core/_sarif_security.py",
+          "forbidden": ["core/sarif_to_ci.py", "core/validate_adapters.py"]
+        }
+      ]
+    }
+  ]
+}

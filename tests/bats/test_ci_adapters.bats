@@ -31,9 +31,15 @@ setup() {
   cat >"${FAKE_BIN}/docker" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [ -n "${MOCK_DOCKER_LOG:-}" ]; then
+  printf '%s\n' "$*" >>"${MOCK_DOCKER_LOG}"
+fi
 QA_CORE_HOST=""
 APP_HOST=""
+ARTIFACTS_HOST=""
+COSIGN_KEY_HOST=""
 CI_TMP_HOST=""
+PASS_ENVS=()
 args=("$@")
 i=0
 while [ "${i}" -lt "${#args[@]}" ]; do
@@ -44,8 +50,16 @@ while [ "${i}" -lt "${#args[@]}" ]; do
     case "${spec}" in
       *:/qa-core/core:ro|*:/qa-core/core) QA_CORE_HOST="${spec%%:/qa-core/core*}" ;;
       *:/qa-core:ro|*:/qa-core) QA_CORE_HOST="${spec%%:/qa-core*}" ;;
+      *:/app/.agents/artifacts:rw|*:/app/.agents/artifacts) ARTIFACTS_HOST="${spec%%:/app/.agents/artifacts*}" ;;
+      *:/run/qa11x-cosign.key:ro|*:/run/qa11x-cosign.key) COSIGN_KEY_HOST="${spec%%:/run/qa11x-cosign.key*}" ;;
       *:/app:ro|*:/app) APP_HOST="${spec%%:/app*}" ;;
       *:/ci-tmp:ro|*:/ci-tmp) CI_TMP_HOST="${spec%%:/ci-tmp*}" ;;
+    esac
+  elif [ "${a}" = "-e" ]; then
+    i=$((i + 1))
+    ev="${args[${i}]}"
+    case "${ev}" in
+      QA11X_COSIGN_KEY=*|COSIGN_PASSWORD=*|QA11X_ATTESTATION_KEY=*) PASS_ENVS+=("${ev}") ;;
     esac
   elif [ "${a}" = "python3" ] || [ "${a}" = "sh" ] || [ "${a}" = "node" ] || [ "${a}" = "pnpm" ]; then
     cmd=("${args[@]:${i}}")
@@ -58,7 +72,7 @@ if [ -z "${cmd[0]:-}" ]; then
   exit 0
 fi
 
-# Remap container mount paths (/qa-core, /ci-tmp, /app) without chained replacement
+# Remap container mount paths (/qa-core, /ci-tmp, /run/qa11x-cosign.key, /app/.agents/artifacts, /app)
 remapped=()
 for tok in "${cmd[@]}"; do
   case "${tok}" in
@@ -70,6 +84,12 @@ for tok in "${cmd[@]}"; do
       ;;
     /ci-tmp | /ci-tmp/*)
       [ -n "${CI_TMP_HOST}" ] && tok="${CI_TMP_HOST}${tok#/ci-tmp}"
+      ;;
+    /run/qa11x-cosign.key)
+      [ -n "${COSIGN_KEY_HOST}" ] && tok="${COSIGN_KEY_HOST}"
+      ;;
+    /app/.agents/artifacts | /app/.agents/artifacts/*)
+      [ -n "${ARTIFACTS_HOST}" ] && tok="${ARTIFACTS_HOST}${tok#/app/.agents/artifacts}"
       ;;
     /app | /app/*)
       [ -n "${APP_HOST}" ] && tok="${APP_HOST}${tok#/app}"
@@ -84,9 +104,13 @@ case "${remapped[0]}" in
       exit 1
     fi
     if [ -n "${QA_CORE_HOST}" ]; then
-      PYTHONPATH="$(dirname "${QA_CORE_HOST}")" exec /usr/bin/python3 "${remapped[@]:1}"
+      exec env -u QA11X_COSIGN_KEY -u COSIGN_PASSWORD -u QA11X_ATTESTATION_KEY \
+        ${PASS_ENVS[@]+"${PASS_ENVS[@]}"} \
+        PYTHONPATH="$(dirname "${QA_CORE_HOST}")" /usr/bin/python3 "${remapped[@]:1}"
     fi
-    exec /usr/bin/python3 "${remapped[@]:1}"
+    exec env -u QA11X_COSIGN_KEY -u COSIGN_PASSWORD -u QA11X_ATTESTATION_KEY \
+      ${PASS_ENVS[@]+"${PASS_ENVS[@]}"} \
+      /usr/bin/python3 "${remapped[@]:1}"
     ;;
   sh)
     if [[ "${remapped[*]}" == *"graphify extract"* ]]; then
@@ -96,7 +120,8 @@ case "${remapped[0]}" in
       fi
       exit 0
     fi
-    exec sh "${remapped[@]:1}"
+    exec env -u QA11X_COSIGN_KEY -u COSIGN_PASSWORD -u QA11X_ATTESTATION_KEY \
+      ${PASS_ENVS[@]+"${PASS_ENVS[@]}"} sh "${remapped[@]:1}"
     ;;
   node)
     if [[ "${remapped[*]}" == *"audit --mode security --sarif"* ]]; then
@@ -599,9 +624,34 @@ EOF
   git -C "${c_repo}" add app.py Makefile
   git -C "${c_repo}" commit -m "feat: add app" >/dev/null 2>&1
 
-  # Mock generate_pr_verdict.py emitting R1 attestation + matching SHA-256 .cosign.bundle when QA11X_COSIGN_KEY is set
+  # Mock cosign binary used ONLY by trusted /qa-core/core/sarif_to_ci.py --sign-attestation
+  cat >"${FAKE_BIN}/cosign" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+bundle=""
+att=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --bundle) bundle="$2"; shift 2 ;;
+    --key) shift 2 ;;
+    --yes|sign-blob) shift ;;
+    *) att="$1"; shift ;;
+  esac
+done
+/usr/bin/python3 -c 'import base64,hashlib,json,pathlib,sys
+att_bytes=pathlib.Path(sys.argv[1]).read_bytes()
+bundle={"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","messageSignature":{"messageDigest":{"algorithm":"SHA2_256","digest":base64.b64encode(hashlib.sha256(att_bytes).digest()).decode("ascii")},"signature":base64.b64encode(b"FAKE_TEST_ONLY_COSIGN_SIG").decode("ascii")}}
+pathlib.Path(sys.argv[2]).write_text(json.dumps(bundle),encoding="utf-8")' "${att}" "${bundle}"
+EOF
+  chmod +x "${FAKE_BIN}/cosign"
+
+  # Mock generate_pr_verdict.py MUST NEVER receive QA11X_COSIGN_KEY or QA11X_ATTESTATION_KEY ([CON-02])
   cat >"${c_repo}/.agents/scripts/generate_pr_verdict.py" <<'EOF'
-import base64, hashlib, json, os, pathlib
+import hashlib, json, os, pathlib, sys
+for forbidden in ("QA11X_COSIGN_KEY", "COSIGN_PASSWORD", "QA11X_ATTESTATION_KEY"):
+    if os.environ.get(forbidden):
+        sys.stderr.write(f"SECURITY BREACH: {forbidden} leaked to PR script\n")
+        sys.exit(99)
 att_path = pathlib.Path(".agents/artifacts/pr_verdict_attestation.json")
 att_path.parent.mkdir(parents=True, exist_ok=True)
 core = {"schema_version": 1, "manifest_sha256": None, "verdict": "APTO PARA MERGE"}
@@ -609,18 +659,6 @@ canon = json.dumps(core, sort_keys=True, separators=(",", ":"), ensure_ascii=Fal
 core["attestation_sha256"] = hashlib.sha256(canon.encode()).hexdigest()
 att_bytes = (json.dumps(core, indent=2) + "\n").encode("utf-8")
 att_path.write_bytes(att_bytes)
-if os.environ.get("QA11X_COSIGN_KEY"):
-    bundle = {
-        "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
-        "messageSignature": {
-            "messageDigest": {
-                "algorithm": "SHA2_256",
-                "digest": base64.b64encode(hashlib.sha256(att_bytes).digest()).decode("ascii"),
-            },
-            "signature": base64.b64encode(b"FAKE_TEST_ONLY_COSIGN_SIG").decode("ascii"),
-        },
-    }
-    pathlib.Path(str(att_path) + ".cosign.bundle").write_text(json.dumps(bundle), encoding="utf-8")
 EOF
 
   # Mock Python Hub ingest client recording forwarded CLI arguments

@@ -93,14 +93,46 @@ def _assert_exists_if_needed(candidate: Path, raw_path: str, must_exist: bool) -
         raise SarifValidationError(f"Input file does not exist: '{raw_path}'.")
 
 
-def validate_cli_path(raw_path: str, must_exist: bool) -> Path:
-    """Validate CLI file paths against NUL bytes, traversal segments, and symlinks."""
+_SENSITIVE_SYSTEM_ROOTS = (
+    Path("/etc"),
+    Path("/proc"),
+    Path("/sys"),
+    Path("/root"),
+    Path("/dev"),
+    Path("/boot"),
+    Path("/var/run"),
+    Path("/private/etc"),
+)
+
+
+def _assert_not_sensitive_root(resolved: Path, raw_path: str) -> None:
+    if any(resolved == root or resolved.is_relative_to(root) for root in _SENSITIVE_SYSTEM_ROOTS):
+        raise SarifValidationError(f"SEC-PATH-01: Sensitive system path forbidden: '{raw_path}'.")
+
+
+def _assert_contained_root(resolved: Path, root: Path, raw_path: str) -> None:
+    if not resolved.is_relative_to(root.resolve(strict=False)):
+        raise SarifValidationError(f"SEC-PATH-01: CLI path escapes workspace root: '{raw_path}'.")
+
+
+def _assert_safe_target_location(candidate: Path, raw_path: str, base_dir: Path | None) -> None:
+    resolved = candidate.resolve(strict=False)
+    _assert_not_sensitive_root(resolved, raw_path)
+    if base_dir is not None:
+        _assert_contained_root(resolved, base_dir, raw_path)
+    elif not candidate.is_absolute():
+        _assert_contained_root(resolved, Path.cwd(), raw_path)
+
+
+def validate_cli_path(raw_path: str, must_exist: bool, *, base_dir: Path | None = None) -> Path:
+    """Validate CLI file paths against NUL bytes, traversal, symlinks, and system escapes."""
     if not raw_path or "\x00" in raw_path:
         raise SarifValidationError("Invalid empty or NUL CLI path.")
     candidate = Path(raw_path)
     if ".." in candidate.parts:
         raise SarifValidationError(f"Path traversal forbidden in CLI path: '{raw_path}'.")
     _check_symlink_chain(candidate, raw_path)
+    _assert_safe_target_location(candidate, raw_path, base_dir)
     _assert_exists_if_needed(candidate, raw_path, must_exist)
     return candidate
 

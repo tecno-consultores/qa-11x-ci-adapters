@@ -15,10 +15,10 @@ from core._sarif_security import SarifValidationError, load_strict_json, redact_
 
 CI_GATE_RESULT_SCHEMA_VERSION = "1.0.0"
 MUTATION_SUMMARY_SCHEMA_VERSION = "1.0"
+MAX_REPORT_BYTES = 16 * 1024 * 1024
 _VALID_MUTATION_MODES = frozenset({"full", "incremental"})
 
-XXE_FORBIDDEN_RE = re.compile(r"<!ENTITY|<!DOCTYPE[^>]*\[|<!ELEMENT|<!ATTLIST", re.IGNORECASE)
-EXTERNAL_DOCTYPE_RE = re.compile(r"<!DOCTYPE\s+[A-Za-z0-9_:-]+[^[\]<>]*>", re.IGNORECASE)
+XXE_FORBIDDEN_RE = re.compile(r"<!ENTITY|<!DOCTYPE|<!ELEMENT|<!ATTLIST", re.IGNORECASE)
 XML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 ATTR_RE = re.compile(r"""([A-Za-z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 
@@ -116,13 +116,24 @@ def parse_mutation_summary(path: Path) -> MutationSummary:
     return MutationSummary(msi_pct=msi_pct, mode=mode)
 
 
+def read_bounded_report_text(path: Path) -> str:
+    """Read a coverage/test report up to MAX_REPORT_BYTES (anti-DoS)."""
+    with path.open("rb") as handle:
+        data = handle.read(MAX_REPORT_BYTES + 1)
+    if len(data) > MAX_REPORT_BYTES:
+        raise SarifValidationError(
+            f"Report '{path.name}' exceeds maximum allowed size ({MAX_REPORT_BYTES} bytes)."
+        )
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise SarifValidationError(f"Invalid UTF-8 in report '{path.name}': {exc}") from exc
+
+
 def _assert_safe_xml(raw_xml: str) -> str:
     if XXE_FORBIDDEN_RE.search(raw_xml):
-        raise SarifValidationError(
-            "Anti-XXE violation: XML with <!ENTITY or internal DTD rejected."
-        )
-    cleaned = XML_COMMENT_RE.sub("", raw_xml)
-    return EXTERNAL_DOCTYPE_RE.sub("", cleaned)
+        raise SarifValidationError("Anti-XXE violation: XML with <!DOCTYPE or <!ENTITY rejected.")
+    return XML_COMMENT_RE.sub("", raw_xml)
 
 
 def _extract_tag_attrs(clean_xml: str, tag: str) -> list[dict[str, str]]:
@@ -241,7 +252,7 @@ def parse_lcov_info(raw_lcov: str, source: str) -> CoverageSummary:
 
 def parse_coverage_file(path: Path) -> CoverageSummary:
     """Auto-detect and parse a Cobertura XML or LCOV .info coverage artifact."""
-    raw = path.read_text(encoding="utf-8")
+    raw = read_bounded_report_text(path)
     if path.suffix.lower() == ".xml" or raw.lstrip().startswith("<"):
         return parse_cobertura_xml(raw, source=path.name)
     return parse_lcov_info(raw, source=path.name)

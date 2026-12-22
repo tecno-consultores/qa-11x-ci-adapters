@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Security, Mutation & Laboratory (2026-12-22 Audit Remediation)
+- **Trusted Cosign Isolation & Anti-XXE (`CON-02`, `CON-24`):** Isolated untrusted PR `generate_pr_verdict.py` execution inside `--network none` `/app:ro` containers with zero signing keys in `core/qa-11x-ci-runner.sh` (removing `|| true`), added trusted `sign_attestation_trusted`/`--sign-attestation`, Anti-XXE + `16 MiB` XML cap in `core/_coverage_reports.py`, and sensitive-root containment guards in `core/_sarif_security.py`.
+- **L08, Governance & `QA-LAB-11X-STD`:** Expanded `[tool.mutmut]` to all 7 security-critical core modules, added `.agents/boundaries.json`, `scripts/actualizar-grafos-graphify.sh`, EARS spec `docs/specs/features/v111-ola0-cosign-and-lab.spec.md`, and 5-scenario `QA-LAB-11X-STD` runner (`tests/lab/run-lab.py --json`).
+
 ### Changed
 - **Runner Sync (`@sinfallas/mcp-qa-11x@3.24.0`):** Updated `core/qa-11x-ci-runner.sh` (`MCP_QA_11X_PKG`), unit/lab/BATS assertions, spec `v020-runner-and-provider-docs.spec.md`, and bilingual docs (`README`, `TESTING`, `SECURITY`) to `@sinfallas/mcp-qa-11x@3.24.0` (`QA-11X v3.24`, `46` static rules incl. `QA-IGNORE-FORBIDDEN`).
 

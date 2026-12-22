@@ -346,7 +346,9 @@ def test_req_004_coverage_junit_exact_dicts_comments_and_boundaries() -> None:
     """REQ-004 / REQ-007: Kills boundary & serialization mutants in core/_coverage_reports.py."""
     comment = '<!-- <coverage line-rate="0.0"/> -->'
     doctype = '<!DOCTYPE coverage SYSTEM "http://example.com/cobertura.dtd">'
-    raw_cob = comment + doctype + "<coverage line-rate='0.0' branch-rate='1.0'/>"
+    with pytest.raises(SarifValidationError, match="Anti-XXE"):
+        parse_cobertura_xml(doctype + "<coverage line-rate='0.0'/>", source="dtd.xml")
+    raw_cob = comment + "<coverage line-rate='0.0' branch-rate='1.0'/>"
     cob = parse_cobertura_xml(raw_cob, source="sq.xml")
     assert cob.to_dict() == {
         "format": "cobertura",

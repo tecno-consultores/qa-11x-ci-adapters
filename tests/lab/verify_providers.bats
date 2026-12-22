@@ -25,9 +25,15 @@ setup() {
   cat >"${FAKE_BIN}/docker" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+if [ -n "${MOCK_DOCKER_LOG:-}" ]; then
+  printf '%s\n' "$*" >>"${MOCK_DOCKER_LOG}"
+fi
 QA_CORE_HOST=""
 APP_HOST=""
+ARTIFACTS_HOST=""
+COSIGN_KEY_HOST=""
 CI_TMP_HOST=""
+PASS_ENVS=()
 args=("$@")
 i=0
 while [ "${i}" -lt "${#args[@]}" ]; do
@@ -38,8 +44,16 @@ while [ "${i}" -lt "${#args[@]}" ]; do
     case "${spec}" in
       *:/qa-core/core:ro|*:/qa-core/core) QA_CORE_HOST="${spec%%:/qa-core/core*}" ;;
       *:/qa-core:ro|*:/qa-core) QA_CORE_HOST="${spec%%:/qa-core*}" ;;
+      *:/app/.agents/artifacts:rw|*:/app/.agents/artifacts) ARTIFACTS_HOST="${spec%%:/app/.agents/artifacts*}" ;;
+      *:/run/qa11x-cosign.key:ro|*:/run/qa11x-cosign.key) COSIGN_KEY_HOST="${spec%%:/run/qa11x-cosign.key*}" ;;
       *:/app:ro|*:/app) APP_HOST="${spec%%:/app*}" ;;
       *:/ci-tmp:ro|*:/ci-tmp) CI_TMP_HOST="${spec%%:/ci-tmp*}" ;;
+    esac
+  elif [ "${a}" = "-e" ]; then
+    i=$((i + 1))
+    ev="${args[${i}]}"
+    case "${ev}" in
+      QA11X_COSIGN_KEY=*|COSIGN_PASSWORD=*|QA11X_ATTESTATION_KEY=*) PASS_ENVS+=("${ev}") ;;
     esac
   elif [ "${a}" = "python3" ] || [ "${a}" = "sh" ] || [ "${a}" = "node" ] || [ "${a}" = "pnpm" ]; then
     cmd=("${args[@]:${i}}")
@@ -56,6 +70,8 @@ for tok in "${cmd[@]}"; do
     /qa-core/core | /qa-core/core/*) [ -n "${QA_CORE_HOST}" ] && tok="${QA_CORE_HOST}${tok#/qa-core/core}" ;;
     /qa-core | /qa-core/*) [ -n "${QA_CORE_HOST}" ] && tok="${QA_CORE_HOST}${tok#/qa-core}" ;;
     /ci-tmp | /ci-tmp/*) [ -n "${CI_TMP_HOST}" ] && tok="${CI_TMP_HOST}${tok#/ci-tmp}" ;;
+    /run/qa11x-cosign.key) [ -n "${COSIGN_KEY_HOST}" ] && tok="${COSIGN_KEY_HOST}" ;;
+    /app/.agents/artifacts | /app/.agents/artifacts/*) [ -n "${ARTIFACTS_HOST}" ] && tok="${ARTIFACTS_HOST}${tok#/app/.agents/artifacts}" ;;
     /app | /app/*) [ -n "${APP_HOST}" ] && tok="${APP_HOST}${tok#/app}" ;;
   esac
   remapped+=("${tok}")
@@ -63,11 +79,18 @@ done
 case "${remapped[0]}" in
   python3)
     if [ -n "${QA_CORE_HOST}" ]; then
-      PYTHONPATH="$(dirname "${QA_CORE_HOST}")" exec /usr/bin/python3 "${remapped[@]:1}"
+      exec env -u QA11X_COSIGN_KEY -u COSIGN_PASSWORD -u QA11X_ATTESTATION_KEY \
+        ${PASS_ENVS[@]+"${PASS_ENVS[@]}"} \
+        PYTHONPATH="$(dirname "${QA_CORE_HOST}")" /usr/bin/python3 "${remapped[@]:1}"
     fi
-    exec /usr/bin/python3 "${remapped[@]:1}"
+    exec env -u QA11X_COSIGN_KEY -u COSIGN_PASSWORD -u QA11X_ATTESTATION_KEY \
+      ${PASS_ENVS[@]+"${PASS_ENVS[@]}"} \
+      /usr/bin/python3 "${remapped[@]:1}"
     ;;
-  sh) exec sh "${remapped[@]:1}" ;;
+  sh)
+    exec env -u QA11X_COSIGN_KEY -u COSIGN_PASSWORD -u QA11X_ATTESTATION_KEY \
+      ${PASS_ENVS[@]+"${PASS_ENVS[@]}"} sh "${remapped[@]:1}"
+    ;;
   node)
     if [[ "${remapped[*]}" == *"audit --mode security --sarif"* ]]; then
       [ -n "${MOCK_SARIF_FIXTURE:-}" ] && cat "${MOCK_SARIF_FIXTURE}"
@@ -212,4 +235,43 @@ init_repo() {
   assert_failure 1
   run cat "${WORK_REPO}/.agents/artifacts/ci_gate_result.json"
   assert_output --partial '"verdict": "FAIL"'
+}
+
+@test "[CON-02] Security hardening: Docker flags enforced, decoy tier ignored, PR script isolated from signing keys" {
+  init_repo "${WORK_REPO}"
+  mkdir -p "${WORK_REPO}/.agents/scripts" "${WORK_REPO}/.agents/artifacts" "${WORK_REPO}/src"
+  printf '{"meta":{"tier":"starter"},"tier":"enterprise","lang":"en"}\n' >"${WORK_REPO}/.qa-11x.json"
+  printf 'x = 1\n' >"${WORK_REPO}/src/app.py"
+  cat >"${WORK_REPO}/.agents/scripts/generate_pr_verdict.py" <<'EOF'
+import hashlib, json, os, pathlib, sys
+assert not os.environ.get("QA11X_COSIGN_KEY"), "QA11X_COSIGN_KEY leaked"
+assert not os.environ.get("QA11X_ATTESTATION_KEY"), "QA11X_ATTESTATION_KEY leaked"
+att = pathlib.Path(".agents/artifacts/pr_verdict_attestation.json")
+att.parent.mkdir(parents=True, exist_ok=True)
+core = {"schema_version": 1, "manifest_sha256": None, "verdict": "APTO PARA MERGE"}
+core["attestation_sha256"] = hashlib.sha256(json.dumps(core, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+att.write_text(json.dumps(core), encoding="utf-8")
+EOF
+  git -C "${WORK_REPO}" add .qa-11x.json src/app.py
+  git -C "${WORK_REPO}" commit -m "feat: add decoy meta tier" >/dev/null 2>&1
+
+  local docker_log="${BATS_TEST_TMPDIR}/docker_contract.log"
+  : >"${docker_log}"
+  run env PATH="${FAKE_BIN}:${PATH}" MOCK_DOCKER_LOG="${docker_log}" QA_OFFLINE=1 \
+    QA11X_ATTESTATION_KEY="ephemeral-hmac-secret-test-key-32b" \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}'"
+  assert_success
+  assert_output --partial "Tier: enterprise"
+  run cat "${docker_log}"
+  assert_output --partial "--read-only"
+  assert_output --partial "--tmpfs /tmp:rw,noexec,nosuid,nodev"
+  assert_output --partial "--pids-limit="
+  assert_output --partial "--memory="
+  assert_output --partial "--cpus="
+  # Verify PR verdict generation ran without QA11X_ATTESTATION_KEY and trusted signer ran separately
+  run grep "generate_pr_verdict.py" "${docker_log}"
+  assert_success
+  refute_output --partial "QA11X_ATTESTATION_KEY"
+  run grep -- "--sign-attestation" "${docker_log}"
+  assert_success
 }

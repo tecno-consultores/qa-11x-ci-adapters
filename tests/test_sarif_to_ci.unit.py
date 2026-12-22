@@ -587,8 +587,13 @@ def test_req_002_req_004_annotations_coverage_junit_xxe_and_ci_gate_result(
     assert "Bad%AZP25line%0D%0A%3Bend%5D" in az
     assert "type=warning;sourcepath=src/w.py" in az
 
+    with pytest.raises(SarifValidationError, match="Anti-XXE"):
+        parse_cobertura_xml(
+            '<!DOCTYPE coverage SYSTEM "http://cobertura.sourceforge.net/xml/coverage-04.dtd">'
+            '<coverage lines-valid="100" lines-covered="96" branches-valid="50" branches-covered="48"/>',
+            source="external-dtd.xml",
+        )
     cob = parse_cobertura_xml(
-        '<!DOCTYPE coverage SYSTEM "http://cobertura.sourceforge.net/xml/coverage-04.dtd">'
         '<coverage lines-valid="100" lines-covered="96" branches-valid="50" branches-covered="48"/>',
         source="python.xml",
     )
@@ -597,6 +602,14 @@ def test_req_002_req_004_annotations_coverage_junit_xxe_and_ci_gate_result(
     cob_rate = parse_cobertura_xml('<coverage line-rate="0.955" branch-rate="0.95"/>', "r.xml")
     assert cob_rate.line_pct == 95.5
     assert cob_rate.branch_pct == 95.0
+
+    # Oversized coverage report (>MAX_REPORT_BYTES) and sensitive system path rejected
+    with pytest.raises(SarifValidationError, match="SEC-PATH-01"):
+        validate_cli_path("/etc/passwd", must_exist=False)
+    with pytest.raises(SarifValidationError, match="SEC-PATH-01"):
+        validate_cli_path(
+            str(tmp_path / "outside.xml"), must_exist=False, base_dir=tmp_path / "sub"
+        )
 
     lcov_path = tmp_path / "cov.info"
     lcov_path.write_text("SF:core/a.py\nLF:20\nLH:19\nBRF:10\nBRH:9\nend_of_record\n", "utf-8")
@@ -1088,3 +1101,84 @@ def test_h06_sec_path_01_rejects_absolute_parent_symlink_paths(
     assert main(out_args) == 1
     assert "Symlink" in capsys.readouterr().err
     assert not (real_dir / "escaped").exists()
+
+
+def test_con02_trusted_sign_attestation_hmac_and_cosign_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[CON-02] Trusted --sign-attestation seals HMAC and fails closed on missing/failing cosign."""
+    from core._cosign_bundle import sign_attestation_trusted
+    from core._coverage_reports import read_bounded_report_text
+
+    att = tmp_path / "pr_verdict_attestation.json"
+    att.write_text(json.dumps({"schema_version": 1, "verdict": "APTO PARA MERGE"}), "utf-8")
+    monkeypatch.setenv("QA11X_ATTESTATION_KEY", "unit-hmac-secret-32-bytes-minimum")
+    assert main(["--sign-attestation", str(att)]) == 0
+    sealed = json.loads(att.read_text("utf-8"))
+    assert len(sealed["attestation_hmac_sha256"]) == 64
+
+    bad_att = tmp_path / "bad.json"
+    bad_att.write_text("[]", "utf-8")
+    with pytest.raises(SarifValidationError, match="JSON object"):
+        sign_attestation_trusted(bad_att, hmac_key="k")
+
+    key_file = tmp_path / "cosign.key"
+    key_file.write_text("FAKE_TEST_ONLY_KEY", "utf-8")
+    monkeypatch.setattr("shutil.which", lambda _name: None)
+    with pytest.raises(SarifValidationError, match="Cosign binary unavailable"):
+        sign_attestation_trusted(att, key_path=key_file)
+
+    bad_utf8 = tmp_path / "bad.xml"
+    bad_utf8.write_bytes(b"\xff\xfe<coverage/>")
+    with pytest.raises(SarifValidationError, match="Invalid UTF-8"):
+        read_bounded_report_text(bad_utf8)
+
+
+def test_con02_trusted_sign_attestation_cosign_invocations_and_size_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """[CON-02 / CON-24] Cover cosign sign-blob fail/pass paths and bounded report size guard."""
+    import base64
+    import subprocess
+
+    from core import _coverage_reports as cov_mod
+    from core._cosign_bundle import sign_attestation_trusted
+
+    att = tmp_path / "pr_verdict_attestation.json"
+    att_bytes = json.dumps({"schema_version": 1, "verdict": "OK"}).encode("utf-8")
+    att.write_bytes(att_bytes)
+    key_file = tmp_path / "cosign.key"
+    key_file.write_text("FAKE_TEST_ONLY_KEY", "utf-8")
+    monkeypatch.setattr("shutil.which", lambda _name: "/usr/bin/cosign")
+    monkeypatch.setenv("COSIGN_PASSWORD", "test-pass")
+
+    def _fail_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args=["cosign"], returncode=2, stdout="", stderr="err")
+
+    monkeypatch.setattr("subprocess.run", _fail_run)
+    with pytest.raises(SarifValidationError, match="Trusted cosign sign-blob failed"):
+        sign_attestation_trusted(att, key_path=key_file)
+
+    def _ok_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        bundle_dest = Path(cmd[cmd.index("--bundle") + 1])
+        digest_b64 = base64.b64encode(hashlib.sha256(att_bytes).digest()).decode("ascii")
+        bundle = {
+            "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+            "messageSignature": {
+                "messageDigest": {"algorithm": "SHA2_256", "digest": digest_b64},
+                "signature": base64.b64encode(b"FAKE_TEST_SIG").decode("ascii"),
+            },
+        }
+        bundle_dest.write_text(json.dumps(bundle), encoding="utf-8")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr("subprocess.run", _ok_run)
+    out = sign_attestation_trusted(att, key_path=key_file)
+    assert out is not None
+    assert out.is_file()
+
+    big = tmp_path / "big.xml"
+    big.write_bytes(b"a" * 32)
+    monkeypatch.setattr(cov_mod, "MAX_REPORT_BYTES", 16)
+    with pytest.raises(SarifValidationError, match="exceeds maximum allowed size"):
+        cov_mod.read_bounded_report_text(big)
