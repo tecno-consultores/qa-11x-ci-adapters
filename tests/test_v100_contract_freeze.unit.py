@@ -193,11 +193,11 @@ def _sample_sarif_doc() -> dict[str, Any]:
 
 def test_v100_frozen_native_report_schemas_pass_offline() -> None:
     """REQ-004: vendor pure-stdlib schema validation for GitLab SAST v15, CQ, and Bitbucket."""
-    assert ADAPTERS_VERSION == "1.1.1"
+    assert ADAPTERS_VERSION == "1.1.2"
     parsed = parse_sarif_document(_sample_sarif_doc())
 
     gl_sast = to_gitlab_sast(parsed, timestamp="2026-12-15T12:00:00")
-    assert gl_sast["scan"]["analyzer"]["version"] == "1.1.1"
+    assert gl_sast["scan"]["analyzer"]["version"] == "1.1.2"
     assert validate_schema_instance(gl_sast, _load_schema("gitlab-sast.v15.schema.json")) == []
 
     gl_cq = to_gitlab_codequality(parsed)

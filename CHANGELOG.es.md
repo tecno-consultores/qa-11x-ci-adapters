@@ -11,6 +11,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-22
+
 ### Seguridad, Mutación y Laboratorio (Remediación Auditoría 2026-12-22)
 - **Aislamiento Cosign Confiable y Anti-XXE (`CON-02`, `CON-24`):** Aislada la ejecución PR de `generate_pr_verdict.py` en contenedor `--network none` `/app:ro` sin claves de firma en `core/qa-11x-ci-runner.sh` (eliminando `|| true`), añadido firmado confiable `sign_attestation_trusted`/`--sign-attestation`, Anti-XXE + límite `16 MiB` en `core/_coverage_reports.py` y guardias de raíz sensible en `core/_sarif_security.py`.
 - **L08, Gobernanza y `QA-LAB-11X-STD`:** Ampliado `[tool.mutmut]` a los 7 módulos críticos de seguridad, añadidos `.agents/boundaries.json`, `scripts/actualizar-grafos-graphify.sh`, spec EARS `docs/specs/features/v111-ola0-cosign-and-lab.spec.md` y laboratorio `QA-LAB-11X-STD` de 5 escenarios (`tests/lab/run-lab.py --json`).
