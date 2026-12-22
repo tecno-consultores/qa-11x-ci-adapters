@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
-"""High-precision boundary and mutation-killing tests across core/ modules (REQ-003..REQ-007)."""
+"""High-precision boundary and mutation-killing tests across core/ modules (REQ-002, REQ-003..REQ-007)."""
 
 from __future__ import annotations
 

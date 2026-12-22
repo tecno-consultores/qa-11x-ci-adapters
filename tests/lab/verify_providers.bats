@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
-# Embedded offline multi-provider BATS lab (REQ-001, REQ-002, REQ-004, REQ-006).
+# Embedded offline multi-provider BATS lab (REQ-001, REQ-002, REQ-003, REQ-004, REQ-006).
 
 setup() {
   load '/opt/bats-libs/bats-support/load.bash'
