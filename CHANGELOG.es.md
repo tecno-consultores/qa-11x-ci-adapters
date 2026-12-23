@@ -11,6 +11,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Corregido
+- **Cobertura `kcov` BATS (`core/qa-11x-ci-runner.sh`):** Colapsada la inicialización del arreglo `DOCKER_HARDEN_FLAGS` en una sola línea para evitar que `xtrace`/`kcov` contabilice 8 líneas de elementos como no cubiertas (`96.15%` de cobertura, `150/156 >= 95.0%`).
+
 ## [1.1.2] - 2026-12-22
 
 ### Seguridad, Mutación y Laboratorio (Remediación Auditoría 2026-12-22)

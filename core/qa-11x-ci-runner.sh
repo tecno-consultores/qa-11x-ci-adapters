@@ -15,15 +15,7 @@ DEFAULT_NODE_IMAGE="sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373
 DEFAULT_GRAPHIFY_IMAGE="sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
 MCP_QA_11X_PKG="@sinfallas/mcp-qa-11x@3.24.0"
 
-DOCKER_HARDEN_FLAGS=(
-  --read-only
-  --tmpfs "/tmp:rw,noexec,nosuid,nodev"
-  --cap-drop=ALL
-  --security-opt=no-new-privileges:true
-  --cpus="${QA_CPU_LIMIT:-2.0}"
-  --memory="${QA_MEM_LIMIT:-2g}"
-  --pids-limit="${QA_PIDS_LIMIT:-256}"
-)
+DOCKER_HARDEN_FLAGS=(--read-only --tmpfs "/tmp:rw,noexec,nosuid,nodev" --cap-drop=ALL --security-opt=no-new-privileges:true --cpus="${QA_CPU_LIMIT:-2.0}" --memory="${QA_MEM_LIMIT:-2g}" --pids-limit="${QA_PIDS_LIMIT:-256}")
 
 INPUT_TIER="${QA_TIER:-${INPUT_TIER:-auto}}"
 INPUT_LANG="${QA_LANG:-${INPUT_LANG:-auto}}"

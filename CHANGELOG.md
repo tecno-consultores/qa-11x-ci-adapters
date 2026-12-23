@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- **BATS `kcov` Line Coverage (`core/qa-11x-ci-runner.sh`):** Collapsed `DOCKER_HARDEN_FLAGS` array initialization onto a single line so Bash `xtrace` / `kcov` no longer counts 8 non-traced array element lines as uncovered (`96.15%` coverage, `150/156 >= 95.0%`).
+
 ## [1.1.2] - 2026-12-22
 
 ### Security, Mutation & Laboratory (2026-12-22 Audit Remediation)
