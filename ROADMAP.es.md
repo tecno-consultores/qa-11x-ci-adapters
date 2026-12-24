@@ -18,16 +18,7 @@
 
 ## 📊 Hitos Activos y Planificados
 
-| Hito | Alcance, Versión Objetivo, Ola y Dependencias | Prioridad y Criterios de Salida Verificables | Estado | Progreso |
-| :--- | :--- | :--- | :---: | :---: |
-| **Backlog Post-`v1.1.x`** | `v1.2.0+` (Opcional / Pospuesto) — Adaptadores Solo-Verificación Adicionales y Mantenimiento | **Baja** · Estrictamente aditivo dentro de los contratos congelados `v1.x` (`schemas/*.schema.json`) | ⏳ Pendiente | `0%` |
-
----
-
-## ⏳ Backlog Post-`v1.1.x` (Opcional / Pospuesto)
-
-- [ ] Seguir futuras versiones de esquema GitLab SAST v16+ con validadores JSON Schema offline aditivos bajo `schemas/` cuando los adopte GitLab.
-- [ ] Evaluar adaptadores opcionales post-`v1.0.0` (Jenkins, CircleCI, Buildkite) únicamente bajo política estricta Solo-Verificación (`QA-GIT-GATE-01`).
+> _Sin hitos activos ni planificados pendientes (GitLab SAST `15.2.5` y adaptadores Verification-Only de Jenkins, CircleCI y Buildkite entregados bajo `[Unreleased]` en [`CHANGELOG.es.md`](CHANGELOG.es.md))._
 
 ---
 
@@ -62,6 +53,6 @@
 
 - **Nueva imagen OCI dedicada para `qa-11x-ci-adapters`:** Vetado por la política Zero-New-Image y `QA-GIT-GATE-01` (cero CI de publicación de imágenes); reusar `sinfallas/base-bash-qa`, `base-python-uv:3.15`, `base-node-ionic:26` y `remote-graphify` fijadas por `@sha256:` con resolución SHA-40/vendored del runner.
 - **Formato de salida `reviewdog` RDJSON (pospuesto post-`v1.0.0`):** Quinto formato de reporte sin consumidor activo en el ecosistema; las anotaciones CI nativas y salidas GitLab/Azure/Bitbucket/Forgejo cubren las plataformas objetivo.
-- **Adaptadores CI adicionales — Jenkins, CircleCI, Woodpecker, Buildkite (pospuestos post-`v1.0.0`):** Recortados de `v0.2.0–v1.0.0` para enfocar el esfuerzo en distribución sólida del runner, endurecimiento estilo `zizmor` y validación offline de esquemas en las 4 plataformas núcleo.
+- **Plataformas CI adicionales más allá de los 7 proveedores Verification-Only soportados (p. ej. Woodpecker):** fuera de alcance mientras no existan consumidores activos.
 - **Pasos de deploy, publicación, etiquetado de releases o bots de escritura en PR:** Vetados permanentemente por `QA-GIT-GATE-01` y auditados estáticamente por `core/validate_adapters.py`.
 - **Dependencias runtime externas en Python o repositorio separado `qa-11x-ci-adapters-lab`:** Descartados permanentemente (`dependencies = []`, lab embebido en `tests/lab/`).

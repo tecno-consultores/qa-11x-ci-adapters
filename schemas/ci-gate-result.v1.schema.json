@@ -21,7 +21,10 @@
   ],
   "properties": {
     "schema_version": { "const": "1.0.0" },
-    "provider": { "type": "string", "enum": ["gitlab", "azure", "bitbucket", "forgejo", "github", "local"] },
+    "provider": {
+      "type": "string",
+      "enum": ["gitlab", "azure", "bitbucket", "forgejo", "github", "jenkins", "circleci", "buildkite", "local"]
+    },
     "tier": { "type": "string", "minLength": 1 },
     "lang": { "type": "string", "minLength": 1 },
     "blast_plan_tier": { "type": "string", "minLength": 1 },

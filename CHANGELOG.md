@@ -11,6 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- **GitLab SAST `15.2.5` & Verification-Only Jenkins, CircleCI and Buildkite Adapters (`SPEC-CI-V120-EXTRA-PROVIDERS`, `core/`, `schemas/`, `jenkins/`, `circleci/`, `buildkite/`, `tests/`):**
+  - Updated default GitLab SAST emission to `15.2.5` (`core/_sarif_renderers.py`, optional `$schema` in `schemas/gitlab-sast.v15.schema.json`).
+  - Added auto-detection and safe diff resolution for `jenkins`, `circleci`, and `buildkite` in `core/qa-11x-ci-runner.sh` and `schemas/ci-gate-result.v1.schema.json`.
+  - Added Verification-Only templates (`jenkins/Jenkinsfile.qa-11x`, `circleci/qa-11x-gate.yml`, `buildkite/qa-11x-gate.yml`) with pinned `@sha256:` digests, explicit timeouts, zero `/var/run/docker.sock`, and static audit coverage (including Groovy Jenkinsfile support) in `core/validate_adapters.py`.
+
 ## [1.1.3] - 2026-12-24
 
 ### Fixed

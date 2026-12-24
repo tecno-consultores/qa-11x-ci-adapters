@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+# Copyright (C) 2026 Jesus Palencia <sinfallas@gmail.com> (Creado en Tecno Consultores)
+#
+# Buildkite Reusable Pipeline — QA-11X Verification-Only Quality Gate.
+# Scope: Read-only verification, AST blast-radius selection, SARIF & PR_VERDICT.md.
+# Zero new OCI images; zero deploy, zero push, zero publish, zero docker.sock mount.
+
+steps:
+  - label: ":shield: QA-11X Verification Gate"
+    key: "qa-11x-verification-gate"
+    timeout_in_minutes: 30
+    env:
+      QA_MAX_CONCURRENT_CONTAINERS: "1"
+      COMPOSE_PARALLEL_LIMIT: "1"
+      QA_TIER: "auto"
+      QA_LANG: "auto"
+      QA_BASE_REF: "main"
+      QA_WORKING_DIRECTORY: "."
+      QA_EXPORT_FORMAT: "summary"
+      QA_PYTHON_IMAGE: "sinfallas/base-python-uv:3.15@sha256:b7b2fe03853e3e26229d3f61bb0a92ccfae3251b450eb402cd5f9c57e0e530f7"
+      QA_NODE_IMAGE: "sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9"
+      QA_GRAPHIFY_IMAGE: "sinfallas/remote-graphify@sha256:25519c837d7a772de97928565ea9765ad3b87230a7c2d5160dc3f87e6065692c"
+    command: |
+      set -euo pipefail
+      RUNNER_PATH="${QA_RUNNER_PATH:-core/qa-11x-ci-runner.sh}"
+      if [[ "${RUNNER_PATH}" == /* ]] || [[ "${RUNNER_PATH}" == *".."* ]] || [ -L "${RUNNER_PATH}" ] || [ ! -f "${RUNNER_PATH}" ]; then
+        printf "ERROR: Invalid vendored QA_RUNNER_PATH '%s' (SEC-PATH-01).\n" "${RUNNER_PATH}" >&2
+        exit 1
+      fi
+      bash "${RUNNER_PATH}"
+    artifact_paths:
+      - ".agents/artifacts/PR_VERDICT.md"
+      - ".agents/artifacts/ci_gate_result.json"
+      - ".agents/artifacts/pr_verdict_attestation.json"
+      - ".agents/artifacts/qa-11x-audit.sarif"

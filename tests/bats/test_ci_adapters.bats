@@ -342,7 +342,7 @@ init_git_repo() {
   [ -s "${WORK_REPO}/.agents/artifacts/gl-sast-report.json" ]
   [ -s "${WORK_REPO}/.agents/artifacts/gl-code-quality-report.json" ]
 
-  run /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["version"]=="15.0.7" and d["vulnerabilities"][0]["severity"]=="Critical"; q=json.load(open(sys.argv[2])); assert q[0]["severity"]=="blocker" and len(q[0]["fingerprint"])==64; g=json.load(open(sys.argv[3])); assert g["schema_version"]=="1.0.0" and g["coverage"]["line_pct"]==98.0 and g["tests"]["total"]==12; print("GL_OK")' \
+  run /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["version"]=="15.2.5" and d["vulnerabilities"][0]["severity"]=="Critical"; q=json.load(open(sys.argv[2])); assert q[0]["severity"]=="blocker" and len(q[0]["fingerprint"])==64; g=json.load(open(sys.argv[3])); assert g["schema_version"]=="1.0.0" and g["coverage"]["line_pct"]==98.0 and g["tests"]["total"]==12; print("GL_OK")' \
     "${WORK_REPO}/.agents/artifacts/gl-sast-report.json" \
     "${WORK_REPO}/.agents/artifacts/gl-code-quality-report.json" \
     "${WORK_REPO}/.agents/artifacts/ci_gate_result.json"
@@ -933,4 +933,49 @@ print("JSON_CLI_FAIL_OK")
   run cat "${cli_err}"
   assert_success
   assert_output --partial "ERROR: Unsupported tier"
+}
+
+@test "SPEC-CI-V120 REQ-002: Jenkins, CircleCI y Buildkite autodeteccion PR/push y rango diff seguro" {
+  init_git_repo "${WORK_REPO}"
+  local base_sha
+  base_sha="$(git -C "${WORK_REPO}" rev-parse HEAD)"
+  git -C "${WORK_REPO}" checkout -b feature/v120 >/dev/null 2>&1
+  printf '# docs change\n' >"${WORK_REPO}/docs.md"
+  git -C "${WORK_REPO}" add docs.md
+  git -C "${WORK_REPO}" commit -m "docs: v120" >/dev/null 2>&1
+
+  # Jenkins PR + push
+  run env PATH="${FAKE_BIN}:${PATH}" JENKINS_URL="https://jenkins.invalid" CHANGE_TARGET="main" QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --export-format summary"
+  assert_success
+  assert_output --partial "[QA-11X | Provider: jenkins |"
+
+  run env PATH="${FAKE_BIN}:${PATH}" JENKINS_URL="https://jenkins.invalid" QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --export-format summary"
+  assert_success
+  assert_output --partial "[QA-11X | Provider: jenkins |"
+
+  # CircleCI PR + push
+  run env PATH="${FAKE_BIN}:${PATH}" CIRCLECI="true" CIRCLE_PULL_REQUEST="https://github.com/org/repo/pull/1" \
+    CIRCLE_BASE_REVISION="${base_sha}" CIRCLE_SHA1="HEAD" QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --export-format summary"
+  assert_success
+  assert_output --partial "[QA-11X | Provider: circleci |"
+
+  run env PATH="${FAKE_BIN}:${PATH}" CIRCLECI="true" QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --export-format summary"
+  assert_success
+  assert_output --partial "[QA-11X | Provider: circleci |"
+
+  # Buildkite PR + push
+  run env PATH="${FAKE_BIN}:${PATH}" BUILDKITE="true" BUILDKITE_PULL_REQUEST="42" \
+    BUILDKITE_PULL_REQUEST_BASE_BRANCH="main" QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --export-format summary"
+  assert_success
+  assert_output --partial "[QA-11X | Provider: buildkite |"
+
+  run env PATH="${FAKE_BIN}:${PATH}" BUILDKITE="true" BUILDKITE_PULL_REQUEST="false" QA_OFFLINE=1 \
+    bash -c "cd '${WORK_REPO}' && bash '${RUNNER}' --export-format summary"
+  assert_success
+  assert_output --partial "[QA-11X | Provider: buildkite |"
 }

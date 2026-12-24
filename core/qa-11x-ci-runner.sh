@@ -250,6 +250,12 @@ detect_provider() {
     printf 'forgejo\n'
   elif [ -n "${GITHUB_ACTIONS:-}" ] && [ "${GITHUB_ACTIONS}" != "false" ]; then
     printf 'github\n'
+  elif [ -n "${JENKINS_URL:-}" ]; then
+    printf 'jenkins\n'
+  elif [ "${CIRCLECI:-}" = "true" ]; then
+    printf 'circleci\n'
+  elif [ "${BUILDKITE:-}" = "true" ]; then
+    printf 'buildkite\n'
   else
     printf 'local\n'
   fi
@@ -289,6 +295,19 @@ detect_event_name() {
         ;;
       forgejo | github)
         ev="${GITHUB_EVENT_NAME:-pull_request}"
+        ;;
+      jenkins)
+        [ -n "${CHANGE_TARGET:-}" ] && ev="pull_request" || ev="push"
+        ;;
+      circleci)
+        [ -n "${CIRCLE_PULL_REQUEST:-}" ] && ev="pull_request" || ev="push"
+        ;;
+      buildkite)
+        if [ -n "${BUILDKITE_PULL_REQUEST:-}" ] && [ "${BUILDKITE_PULL_REQUEST}" != "false" ]; then
+          ev="pull_request"
+        else
+          ev="push"
+        fi
         ;;
       *)
         ev="pull_request"
@@ -385,6 +404,15 @@ resolve_provider_diff() {
       elif [ -n "${GITHUB_BASE_REF:-}" ]; then
         diff_against_branch "${GITHUB_BASE_REF}" "${out_file}"
       fi
+      ;;
+    jenkins)
+      [ -n "${CHANGE_TARGET:-}" ] && diff_against_branch "${CHANGE_TARGET}" "${out_file}"
+      ;;
+    circleci)
+      [ -n "${CIRCLE_BASE_REVISION:-}" ] && diff_between_refs "${CIRCLE_BASE_REVISION}" "${CIRCLE_SHA1:-HEAD}" "${out_file}"
+      ;;
+    buildkite)
+      [ -n "${BUILDKITE_PULL_REQUEST_BASE_BRANCH:-}" ] && diff_against_branch "${BUILDKITE_PULL_REQUEST_BASE_BRANCH}" "${out_file}"
       ;;
   esac
 

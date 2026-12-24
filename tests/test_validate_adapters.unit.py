@@ -449,3 +449,34 @@ def test_c02_runner_pins_3231_and_templates_propagate_cosign_sidecar() -> None:
     forgejo_text = (REPO_ROOT / "forgejo" / "qa-11x-gate" / "action.yml").read_text("utf-8")
     assert "cosign-bundle-present:" in forgejo_text
     assert "cosign-bundle-path:" in forgejo_text
+
+
+def test_v120_extra_providers_jenkins_circleci_buildkite_audit_and_fail_closed(
+    tmp_path: Path,
+) -> None:
+    """SPEC-CI-V120 REQ-003: Jenkins, CircleCI & Buildkite templates pass; bad Jenkinsfile fails."""
+    discovered = {str(p.relative_to(REPO_ROOT)) for p in discover_adapter_files(REPO_ROOT)}
+    assert "jenkins/Jenkinsfile.qa-11x" in discovered
+    assert "circleci/qa-11x-gate.yml" in discovered
+    assert "buildkite/qa-11x-gate.yml" in discovered
+
+    for rel in (
+        "jenkins/Jenkinsfile.qa-11x",
+        "circleci/qa-11x-gate.yml",
+        "buildkite/qa-11x-gate.yml",
+    ):
+        assert audit_file(REPO_ROOT / rel, root=REPO_ROOT) == []
+
+    bad_jenkins = tmp_path / "Jenkinsfile.bad"
+    bad_jenkins.write_text(
+        "pipeline {\n  stages {\n    stage('bad') {\n      steps {\n"
+        "        sh 'docker run -v /var/run/docker.sock:/var/run/docker.sock sinfallas/base-bash-qa:latest'\n"
+        "        sh 'git push origin main'\n"
+        "      }\n    }\n  }\n}\n",
+        encoding="utf-8",
+    )
+    bad_rules = {f.rule_id for f in audit_file(bad_jenkins, root=tmp_path)}
+    assert "ADAPTER-TIMEOUT-MISSING" in bad_rules
+    assert "ADAPTER-IMAGE-UNPINNED" in bad_rules
+    assert "ADAPTER-VERIFY-ONLY" in bad_rules
+    assert "QA-DOCKER-LOOP-01" in bad_rules

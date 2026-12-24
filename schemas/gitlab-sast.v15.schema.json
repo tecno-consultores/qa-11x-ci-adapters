@@ -6,6 +6,7 @@
   "additionalProperties": false,
   "required": ["version", "vulnerabilities", "scan"],
   "properties": {
+    "$schema": { "type": "string", "minLength": 1 },
     "version": { "type": "string", "pattern": "^15\\.[0-9]+\\.[0-9]+$" },
     "vulnerabilities": {
       "type": "array",

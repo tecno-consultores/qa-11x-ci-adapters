@@ -18,16 +18,7 @@
 
 ## 📊 Active & Planned Milestones
 
-| Milestone | Scope, Target Release, Wave & Dependencies | Priority & Verifiable Exit Criteria | Status | Progress |
-| :--- | :--- | :--- | :---: | :---: |
-| **Post-`v1.1.x` Backlog** | `v1.2.0+` (Optional / Deferred) — Additional Verification-Only Adapters & Maintenance | **Low** · Strictly additive within `v1.x` frozen contracts (`schemas/*.schema.json`) | ⏳ Pending | `0%` |
-
----
-
-## ⏳ Post-`v1.1.x` Backlog (Optional / Deferred)
-
-- [ ] Track upstream GitLab SAST v16+ schema releases with additive offline schema validators under `schemas/` when adopted by GitLab runners.
-- [ ] Evaluate optional post-`v1.0.0` adapters (Jenkins, CircleCI, Buildkite) only under strict Verification-Only policy (`QA-GIT-GATE-01`).
+> _No active or planned milestones are currently queued (GitLab SAST `15.2.5` and Verification-Only Jenkins, CircleCI & Buildkite adapters delivered under `[Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md))._
 
 ---
 
@@ -62,6 +53,6 @@
 
 - **Dedicated new OCI image for `qa-11x-ci-adapters`:** Vetoed by Zero-New-Image policy and `QA-GIT-GATE-01` (no image-publishing CI); reuse pinned `sinfallas/base-bash-qa`, `base-python-uv:3.15`, `base-node-ionic:26`, and `remote-graphify` with SHA-40/vendored runner resolution.
 - **`reviewdog` RDJSON output format (deferred post-`v1.0.0`):** Fifth report format without an active ecosystem consumer; native CI annotations plus GitLab/Azure/Bitbucket/Forgejo outputs cover all target platforms.
-- **Additional CI platforms — Jenkins, CircleCI, Woodpecker, Buildkite (deferred post-`v1.0.0`):** Cut from `v0.2.0–v1.0.0` to focus engineering budget on rock-solid runner distribution, `zizmor`-style hardening, and offline schema verification for the 4 core platforms.
+- **Additional CI platforms beyond the 7 supported Verification-Only providers (e.g. Woodpecker):** kept out of scope unless demanded by active consumers.
 - **Deploy, publish, release-tagging, or PR comment write-back bots:** Permanently vetoed by `QA-GIT-GATE-01` and enforced statically by `core/validate_adapters.py`.
 - **External Python runtime dependencies or separate `qa-11x-ci-adapters-lab` repository:** Permanently rejected (`dependencies = []`, embedded lab in `tests/lab/`).

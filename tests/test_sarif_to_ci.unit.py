@@ -208,7 +208,7 @@ def test_req_003_virgin_sarif_all_formats_and_no_hardcoded_010() -> None:
     assert ADAPTERS_VERSION != "0.1.0"
 
     sast = to_gitlab_sast(parsed, timestamp="2026-12-14T00:00:00")
-    assert sast["version"] == "15.0.7"
+    assert sast["version"] == "15.2.5"
     assert sast["vulnerabilities"] == []
     assert sast["scan"]["status"] == "success"
     assert sast["scan"]["analyzer"]["version"] == ADAPTERS_VERSION
@@ -817,7 +817,7 @@ def test_req_002_req_004_req_007_cli_modes_and_error_paths(
         )
         == 0
     )
-    assert json.loads(out_sast.read_text("utf-8"))["version"] == "15.0.7"
+    assert json.loads(out_sast.read_text("utf-8"))["version"] == "15.2.5"
 
     for fmt in (
         "gitlab-codequality",

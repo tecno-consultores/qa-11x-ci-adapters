@@ -45,6 +45,11 @@ ADAPTER_GLOBS: tuple[str, ...] = (
     "bitbucket/**/*.yaml",
     "forgejo/**/*.yml",
     "forgejo/**/*.yaml",
+    "jenkins/Jenkinsfile*",
+    "circleci/**/*.yml",
+    "circleci/**/*.yaml",
+    "buildkite/**/*.yml",
+    "buildkite/**/*.yaml",
     ".github/workflows/**/*.yml",
     ".github/workflows/**/*.yaml",
     "docker-compose.qa.yml",
@@ -54,7 +59,9 @@ KEY_LINE_RE = re.compile(
     r"^(?P<indent> *)(?P<dash>- )?(?P<key>[A-Za-z0-9_.-]+)[ \t]*:(?P<rest>.*)$"
 )
 TIMEOUT_RE = re.compile(
-    r"^\s*(?:-\s*)?(?:timeout|timeoutInMinutes|max-time|timeout-minutes)\s*:",
+    r"^\s*(?:-\s*)?(?:timeout|timeoutInMinutes|max-time|timeout-minutes|"
+    r"timeout_in_minutes|no_output_timeout)\s*:|"
+    r"\btimeout\s*\(\s*time\s*:",
     re.MULTILINE,
 )
 IMAGE_FIELD_RE = re.compile(
@@ -353,8 +360,14 @@ def check_template_injection(file_label: str, lines: Sequence[str]) -> list[Audi
     return findings
 
 
+def _check_yaml_keys_if_applicable(file_label: str, lines: Sequence[str]) -> list[AuditFinding]:
+    if Path(file_label).name.startswith("Jenkinsfile"):
+        return []
+    return check_duplicate_yaml_keys(file_label, lines)
+
+
 def audit_file(path: Path, root: Path | None = None) -> list[AuditFinding]:
-    """Run all static CI adapter, zizmor, and Docker hardening checks on one YAML file."""
+    """Run all static CI adapter, zizmor, and Docker hardening checks on one adapter file."""
     if path.is_symlink() or not path.is_file():
         return [
             AuditFinding(
@@ -368,7 +381,7 @@ def audit_file(path: Path, root: Path | None = None) -> list[AuditFinding]:
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
     findings: list[AuditFinding] = []
-    findings.extend(check_duplicate_yaml_keys(label, lines))
+    findings.extend(_check_yaml_keys_if_applicable(label, lines))
     findings.extend(check_timeout_present(label, text))
     findings.extend(check_pinned_images(label, lines))
     findings.extend(check_forbidden_commands(label, lines))

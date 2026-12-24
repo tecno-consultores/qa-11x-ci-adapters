@@ -15,7 +15,7 @@ from core._coverage_reports import CoverageSummary, TestSummary, render_metrics_
 from core._sarif_security import SarifValidationError, redact_secrets
 from core._version import ADAPTERS_VERSION
 
-GITLAB_SAST_SCHEMA_VERSION = "15.0.7"
+GITLAB_SAST_SCHEMA_VERSION = "15.2.5"
 BITBUCKET_MAX_ANNOTATIONS = 1000
 SUMMARY_MAX_ROWS = 25
 

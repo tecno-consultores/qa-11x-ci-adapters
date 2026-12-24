@@ -559,7 +559,7 @@ def test_req_003_renderers_exact_gitlab_and_bitbucket_contracts() -> None:
     parsed = _four_level_parsed()
     sast = to_gitlab_sast(parsed, timestamp="2026-12-14T12:00:00")
     assert sast == {
-        "version": "15.0.7",
+        "version": "15.2.5",
         "vulnerabilities": [
             {
                 "id": "f" * 44,
