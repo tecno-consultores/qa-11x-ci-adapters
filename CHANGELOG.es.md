@@ -11,6 +11,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-24
+
 ### Añadido
 - **GitLab SAST `15.2.5` y Adaptadores Verification-Only de Jenkins, CircleCI y Buildkite (`SPEC-CI-V120-EXTRA-PROVIDERS`, `core/`, `schemas/`, `jenkins/`, `circleci/`, `buildkite/`, `tests/`):**
   - Actualizada la emisión GitLab SAST por defecto a `15.2.5` (`core/_sarif_renderers.py`, `$schema` opcional en `schemas/gitlab-sast.v15.schema.json`).
