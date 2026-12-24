@@ -12,7 +12,7 @@
 > **LIVING ROADMAP POLICY (Pattern A — Standard QA-11X):**
 > 1. This file tracks **only active (`🚧 In Progress`) and planned (`⏳ Pending`) milestones** so maintainers and AI agents see current priorities without historical token bloat.
 > 2. Once a milestone reaches `100%`, summarize deliverables under `## [Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md) (and mirror in `CHANGELOG.es.md`) and graduate it out of `ROADMAP.{md,es.md}`.
-> 3. **Delivered History (`v0.1.0–v1.1.0`):** Permanently preserved in [`CHANGELOG.md`](CHANGELOG.md), [`TESTING.md`](TESTING.md), [`SECURITY.md`](SECURITY.md), [`docs/consumption.md`](docs/consumption.md), and `git log`.
+> 3. **Delivered History (`v0.1.0–v1.1.3`):** Permanently preserved in [`CHANGELOG.md`](CHANGELOG.md), [`TESTING.md`](TESTING.md), [`SECURITY.md`](SECURITY.md), [`docs/consumption.md`](docs/consumption.md), and `git log`.
 
 ---
 
@@ -20,11 +20,11 @@
 
 | Milestone | Scope, Target Release, Wave & Dependencies | Priority & Verifiable Exit Criteria | Status | Progress |
 | :--- | :--- | :--- | :---: | :---: |
-| **Post-`v1.0.0` Backlog** | `v1.1.0+` (Optional / Deferred) — Additional Verification-Only Adapters & Maintenance | **Low** · Strictly additive within `v1.x` frozen contracts (`schemas/*.schema.json`) | ⏳ Pending | `0%` |
+| **Post-`v1.1.x` Backlog** | `v1.2.0+` (Optional / Deferred) — Additional Verification-Only Adapters & Maintenance | **Low** · Strictly additive within `v1.x` frozen contracts (`schemas/*.schema.json`) | ⏳ Pending | `0%` |
 
 ---
 
-## ⏳ Post-`v1.0.0` Backlog (Optional / Deferred)
+## ⏳ Post-`v1.1.x` Backlog (Optional / Deferred)
 
 - [ ] Track upstream GitLab SAST v16+ schema releases with additive offline schema validators under `schemas/` when adopted by GitLab runners.
 - [ ] Evaluate optional post-`v1.0.0` adapters (Jenkins, CircleCI, Buildkite) only under strict Verification-Only policy (`QA-GIT-GATE-01`).

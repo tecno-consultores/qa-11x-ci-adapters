@@ -12,7 +12,7 @@
 > **POLÍTICA DE HOJA DE RUTA VIVA (Patrón A — Standard QA-11X):**
 > 1. Este archivo registra **únicamente hitos activos (`🚧 En Progreso`) y planificados (`⏳ Pendiente`)** para que mantenedores y agentes IA vean prioridades vigentes sin ruido histórico.
 > 2. Cuando un hito alcanza `100%`, sus entregables se resumen bajo `## [Unreleased]` en [`CHANGELOG.es.md`](CHANGELOG.es.md) (con espejo en `CHANGELOG.md`) y se gradúa fuera de `ROADMAP.{md,es.md}`.
-> 3. **Historial Entregado (`v0.1.0–v1.1.0`):** Preservado permanentemente en [`CHANGELOG.es.md`](CHANGELOG.es.md), [`TESTING.es.md`](TESTING.es.md), [`SECURITY.es.md`](SECURITY.es.md), [`docs/consumption.es.md`](docs/consumption.es.md) y `git log`.
+> 3. **Historial Entregado (`v0.1.0–v1.1.3`):** Preservado permanentemente en [`CHANGELOG.es.md`](CHANGELOG.es.md), [`TESTING.es.md`](TESTING.es.md), [`SECURITY.es.md`](SECURITY.es.md), [`docs/consumption.es.md`](docs/consumption.es.md) y `git log`.
 
 ---
 
@@ -20,11 +20,11 @@
 
 | Hito | Alcance, Versión Objetivo, Ola y Dependencias | Prioridad y Criterios de Salida Verificables | Estado | Progreso |
 | :--- | :--- | :--- | :---: | :---: |
-| **Backlog Post-`v1.0.0`** | `v1.1.0+` (Opcional / Pospuesto) — Adaptadores Solo-Verificación Adicionales y Mantenimiento | **Baja** · Estrictamente aditivo dentro de los contratos congelados `v1.x` (`schemas/*.schema.json`) | ⏳ Pendiente | `0%` |
+| **Backlog Post-`v1.1.x`** | `v1.2.0+` (Opcional / Pospuesto) — Adaptadores Solo-Verificación Adicionales y Mantenimiento | **Baja** · Estrictamente aditivo dentro de los contratos congelados `v1.x` (`schemas/*.schema.json`) | ⏳ Pendiente | `0%` |
 
 ---
 
-## ⏳ Backlog Post-`v1.0.0` (Opcional / Pospuesto)
+## ⏳ Backlog Post-`v1.1.x` (Opcional / Pospuesto)
 
 - [ ] Seguir futuras versiones de esquema GitLab SAST v16+ con validadores JSON Schema offline aditivos bajo `schemas/` cuando los adopte GitLab.
 - [ ] Evaluar adaptadores opcionales post-`v1.0.0` (Jenkins, CircleCI, Buildkite) únicamente bajo política estricta Solo-Verificación (`QA-GIT-GATE-01`).
