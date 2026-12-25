@@ -11,6 +11,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ## [Unreleased]
 
+### Cambiado
+- **Sincronización del Constructor AST Graphify (`scripts/actualizar-grafos-graphify.sh`):** Sincronizado el constructor AST canónico con `qa-testing-blueprints` (detección de cambios en `*.astro`/`*.razor`/`*.cshtml` y exclusión de cachés `.astro`/`.react-router`/`.tanstack`).
+
 ## [1.2.0] - 2026-12-24
 
 ### Añadido
